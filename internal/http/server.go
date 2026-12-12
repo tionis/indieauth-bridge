@@ -684,7 +684,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	challenge := q.Get("code_challenge")
 	challengeMethod := q.Get("code_challenge_method")
-	legacySignIn := legacyIndieAuthSignIn(q)
+	legacySignIn := s.cfg.Security.AllowLegacySignIn && legacyIndieAuthSignIn(q)
 	if s.cfg.Security.RequirePKCE && !legacySignIn {
 		if err := security.ValidateCodeChallenge(challenge, challengeMethod); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -1234,6 +1234,11 @@ func (s *Server) handleAuthorizationCodeProfile(w http.ResponseWriter, r *http.R
 	if rec.ClientID != r.Form.Get("client_id") || rec.RedirectURI != r.Form.Get("redirect_uri") {
 		s.audit(r.Context(), "authorization_code_profile_rejected", "", rec.Me, r.Form.Get("client_id"))
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "client_id or redirect_uri mismatch")
+		return
+	}
+	if rec.CodeChallenge == "" && s.cfg.Security.RequirePKCE && !s.cfg.Security.AllowLegacySignIn {
+		s.audit(r.Context(), "authorization_code_profile_rejected", "", rec.Me, rec.ClientID)
+		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "PKCE verification failed")
 		return
 	}
 	if rec.CodeChallenge != "" && !security.VerifyPKCES256(r.Form.Get("code_verifier"), rec.CodeChallenge) {

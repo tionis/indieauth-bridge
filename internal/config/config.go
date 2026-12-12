@@ -68,7 +68,11 @@ type SecurityConfig struct {
 	// metadata and endpoints on private or local addresses. Off by default;
 	// dev_mode implies it.
 	AllowPrivateNetworkFetches bool `yaml:"allow_private_network_fetches"`
-	DevMode                    bool `yaml:"dev_mode"`
+	// AllowLegacySignIn accepts old Web Sign-In requests without PKCE (as
+	// sent by indieauth.com) even when RequirePKCE is set. Such codes can
+	// only be redeemed for the profile URL, never for a token.
+	AllowLegacySignIn bool `yaml:"allow_legacy_sign_in"`
+	DevMode           bool `yaml:"dev_mode"`
 }
 
 type RateLimitConfig struct {
@@ -140,6 +144,7 @@ func Default() Config {
 			RequirePKCE:                    true,
 			ConsentRequired:                true,
 			ClientMetadataDiscoveryEnabled: true,
+			AllowLegacySignIn:              true,
 		},
 		RateLimit: RateLimitConfig{
 			Enabled:           true,

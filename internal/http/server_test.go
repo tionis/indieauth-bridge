@@ -1077,6 +1077,33 @@ func TestFramingAndTransportSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestLegacySignInCanBeDisabled(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.Security.AllowLegacySignIn = false
+	rec := httptest.NewRecorder()
+	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/authorize?me=https%3A%2F%2Feric.example%2F&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=client-state", nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "code_challenge is required") {
+		t.Fatalf("legacy request without PKCE should be refused: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// A code issued without PKCE earlier must not be redeemable either.
+	now := time.Now()
+	if err := app.store.CreateAuthorizationCode(context.Background(), "legacy-code", storage.AuthorizationCode{
+		Me: "https://eric.example/", ClientID: "http://client.example/app", RedirectURI: "http://client.example/callback",
+		ExpiresAt: now.Add(time.Minute), CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"code": {"legacy-code"}, "client_id": {"http://client.example/app"}, "redirect_uri": {"http://client.example/callback"}}
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	app.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("code without PKCE should not be redeemed: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
