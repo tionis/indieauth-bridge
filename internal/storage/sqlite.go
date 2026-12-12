@@ -157,6 +157,11 @@ func (s *SQLite) migrate(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.applyMigration(ctx, 6, "audit_events_created_at", []string{
+		`CREATE INDEX IF NOT EXISTS idx_audit_events_created_at ON audit_events(created_at)`,
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -448,8 +453,13 @@ func (s *SQLite) UpdateManagedProfile(ctx context.Context, profile ManagedProfil
 	return nil
 }
 
-func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
+func (s *SQLite) Cleanup(ctx context.Context, now time.Time, auditRetention time.Duration) error {
 	cutoff := now.Unix()
+	if auditRetention > 0 {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM audit_events WHERE created_at <= ?`, now.Add(-auditRetention).Unix()); err != nil {
+			return fmt.Errorf("cleanup: %w", err)
+		}
+	}
 	for _, stmt := range []string{
 		`DELETE FROM auth_requests WHERE expires_at <= ?`,
 		`DELETE FROM consent_requests WHERE expires_at <= ?`,

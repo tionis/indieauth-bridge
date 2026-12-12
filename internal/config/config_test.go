@@ -126,3 +126,23 @@ func TestRejectBackendCallbackOffPublicOrigin(t *testing.T) {
 		t.Fatalf("expected callback origin rejection, got %v", err)
 	}
 }
+
+func TestAuditRetentionDefaultAndValidation(t *testing.T) {
+	cfg := Default()
+	cfg.Server.PublicURL = "https://bridge.example"
+	cfg.Security.CookieSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cfg.Profiles = []ProfileConfig{{Me: "https://eric.example/", Backend: "authentik", AllowedSubjects: []string{"sub"}}}
+	cfg.Backends = map[string]BackendConfig{"authentik": {
+		Type: "authentik", Issuer: "https://auth.example/", ClientID: "id", ClientSecret: "secret", RedirectURI: "https://bridge.example/auth/callback",
+	}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Storage.AuditRetention.Duration != 90*24*time.Hour {
+		t.Fatalf("unexpected default audit retention %s", cfg.Storage.AuditRetention)
+	}
+	cfg.Storage.AuditRetention.Duration = 0
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("zero audit retention should be rejected")
+	}
+}

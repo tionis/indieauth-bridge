@@ -105,6 +105,9 @@ type BackendConfig struct {
 type StorageConfig struct {
 	Type string `yaml:"type"`
 	Path string `yaml:"path"`
+	// AuditRetention is how long audit events are kept before cleanup
+	// deletes them.
+	AuditRetention Duration `yaml:"audit_retention"`
 }
 
 func Default() Config {
@@ -134,8 +137,9 @@ func Default() Config {
 		},
 		Backends: map[string]BackendConfig{},
 		Storage: StorageConfig{
-			Type: "sqlite",
-			Path: "/data/bridge.db",
+			Type:           "sqlite",
+			Path:           "/data/bridge.db",
+			AuditRetention: Duration{Duration: 90 * 24 * time.Hour},
 		},
 	}
 }
@@ -352,6 +356,9 @@ func (cfg *Config) Validate() error {
 	}
 	if cfg.Storage.Path == "" {
 		return errors.New("storage.path is required")
+	}
+	if cfg.Storage.AuditRetention.Duration <= 0 {
+		return errors.New("storage.audit_retention must be positive")
 	}
 	return nil
 }

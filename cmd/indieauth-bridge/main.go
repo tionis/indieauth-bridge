@@ -61,7 +61,7 @@ func main() {
 		os.Exit(1)
 	}
 	defer store.Close()
-	if err := store.Cleanup(ctx, time.Now()); err != nil {
+	if err := store.Cleanup(ctx, time.Now(), cfg.Storage.AuditRetention.Duration); err != nil {
 		logger.Warn("startup cleanup failed", "err", err)
 	}
 
@@ -73,7 +73,7 @@ func main() {
 	app := bridgehttp.NewServer(cfg, store, backendMap, logger)
 	server := newHTTPServer(cfg.Server.Listen, app.Routes())
 
-	go periodicCleanup(ctx, logger, store)
+	go periodicCleanup(ctx, logger, store, cfg.Storage.AuditRetention.Duration)
 	go func() {
 		logger.Info("listening", "addr", cfg.Server.Listen, "issuer", cfg.Server.Issuer)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -213,7 +213,7 @@ func buildBackends(ctx context.Context, cfg config.Config) (map[string]backends.
 	return out, nil
 }
 
-func periodicCleanup(ctx context.Context, logger *slog.Logger, store storage.Store) {
+func periodicCleanup(ctx context.Context, logger *slog.Logger, store storage.Store, auditRetention time.Duration) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -221,7 +221,7 @@ func periodicCleanup(ctx context.Context, logger *slog.Logger, store storage.Sto
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			if err := store.Cleanup(ctx, now); err != nil {
+			if err := store.Cleanup(ctx, now, auditRetention); err != nil {
 				logger.Warn("periodic cleanup failed", "err", err)
 			}
 		}

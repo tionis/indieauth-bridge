@@ -132,6 +132,8 @@ backends:
 storage:
   type: "sqlite"
   path: "/data/bridge.db"
+  # Audit events older than this are deleted (Go duration; 2160h = 90 days).
+  audit_retention: "2160h"
 ```
 
 `profiles` is optional when dynamic profiles are enabled. Static profiles take

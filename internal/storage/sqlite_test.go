@@ -197,3 +197,28 @@ func TestManagedProfileLifecycleAndUniqueness(t *testing.T) {
 		t.Fatalf("identity lookup/update failed: profile=%+v err=%v", got, err)
 	}
 }
+
+func TestCleanupPrunesOldAuditEvents(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	for _, age := range []time.Duration{100 * 24 * time.Hour, 91 * 24 * time.Hour, time.Hour} {
+		if err := store.CreateAuditEvent(ctx, AuditEvent{EventType: "test", CreatedAt: now.Add(-age)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Cleanup(ctx, now, 90*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("expected only the recent audit event to remain, got %d", count)
+	}
+}

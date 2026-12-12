@@ -117,5 +117,7 @@ type Store interface {
 	GetManagedProfileByHandle(context.Context, string) (ManagedProfile, error)
 	GetManagedProfileByIdentity(context.Context, string, string) (ManagedProfile, error)
 	UpdateManagedProfile(context.Context, ManagedProfile) error
-	Cleanup(context.Context, time.Time) error
+	// Cleanup deletes expired requests, codes and tokens, and audit events
+	// older than auditRetention.
+	Cleanup(ctx context.Context, now time.Time, auditRetention time.Duration) error
 }
