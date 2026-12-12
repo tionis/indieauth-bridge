@@ -574,13 +574,19 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		backendState.Values = map[string]any{}
 	}
 	backendState.Values[backendStateSetup] = true
+	binding, err := s.ensureBrowserBinding(w, r)
+	if err != nil {
+		http.Error(w, "setup request creation failed", http.StatusInternalServerError)
+		return
+	}
 	now := s.now()
 	if err := s.store.CreateAuthRequest(r.Context(), storage.AuthRequest{
-		ID:           requestID,
-		Backend:      backendName,
-		BackendState: backendState,
-		ExpiresAt:    now.Add(s.cfg.Security.AuthRequestTTL.Duration),
-		CreatedAt:    now,
+		ID:             requestID,
+		Backend:        backendName,
+		BackendState:   backendState,
+		BrowserBinding: binding,
+		ExpiresAt:      now.Add(s.cfg.Security.AuthRequestTTL.Duration),
+		CreatedAt:      now,
 	}); err != nil {
 		s.logger.Error("setup auth request creation failed", "err", err)
 		http.Error(w, "setup request creation failed", http.StatusInternalServerError)
@@ -715,6 +721,11 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		backendState.Values[backendStateProfileIssuer] = dynamicBinding.Issuer
 		backendState.Values[backendStateProfileSubject] = dynamicBinding.Subject
 	}
+	binding, err := s.ensureBrowserBinding(w, r)
+	if err != nil {
+		http.Error(w, "request creation failed", http.StatusInternalServerError)
+		return
+	}
 	now := s.now()
 	err = s.store.CreateAuthRequest(r.Context(), storage.AuthRequest{
 		ID:                  requestID,
@@ -728,6 +739,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		CodeChallenge:       challenge,
 		CodeChallengeMethod: challengeMethod,
 		ProfileJSON:         profileJSON,
+		BrowserBinding:      binding,
 		ExpiresAt:           now.Add(s.cfg.Security.AuthRequestTTL.Duration),
 		CreatedAt:           now,
 	})
@@ -757,6 +769,13 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 			s.logger.Warn("delete auth request failed", "err", err)
 		}
 	}()
+	// Check before completing the backend login so a forwarded callback link
+	// neither spends the attacker's code nor reveals whose identity it holds.
+	if !s.browserBindingMatches(r, ar.BrowserBinding) {
+		s.audit(r.Context(), "browser_binding_rejected", "", ar.Me, ar.ClientID)
+		http.Error(w, "this sign-in was started in a different browser or has expired; start again", http.StatusBadRequest)
+		return
+	}
 	identity, err := backend.CompleteAuth(r.Context(), backends.CallbackRequest{Query: r.URL.Query()}, ar.BackendState)
 	if err != nil {
 		s.logger.Warn("backend auth completion rejected", "backend", ar.Backend, "err", err)
@@ -816,6 +835,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 			CodeChallengeMethod: ar.CodeChallengeMethod,
 			ProfileJSON:         profileJSON,
 			Subject:             identity.Subject,
+			BrowserBinding:      ar.BrowserBinding,
 			ExpiresAt:           now.Add(s.cfg.Security.CodeTTL.Duration),
 			CreatedAt:           now,
 		})
@@ -963,7 +983,7 @@ func legacyIndieAuthSignIn(q url.Values) bool {
 func (s *Server) handleConsentGet(w http.ResponseWriter, r *http.Request) {
 	consentID := r.URL.Query().Get("id")
 	cr, err := s.store.GetConsentRequest(r.Context(), consentID, s.now())
-	if err != nil {
+	if err != nil || !s.browserBindingMatches(r, cr.BrowserBinding) {
 		http.Error(w, "invalid or expired consent request", http.StatusBadRequest)
 		return
 	}
@@ -1004,7 +1024,7 @@ func (s *Server) handleConsentPost(w http.ResponseWriter, r *http.Request) {
 		consentID = r.URL.Query().Get("id")
 	}
 	cr, err := s.store.GetConsentRequest(r.Context(), consentID, s.now())
-	if err != nil {
+	if err != nil || !s.browserBindingMatches(r, cr.BrowserBinding) {
 		http.Error(w, "invalid or expired consent request", http.StatusBadRequest)
 		return
 	}

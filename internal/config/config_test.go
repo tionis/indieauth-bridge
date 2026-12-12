@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,5 +111,18 @@ func TestManagedProfilesAllowEmptyOtherProfileLists(t *testing.T) {
 	}
 	if cfg.ManagedProfiles.Backend != "authentik" {
 		t.Fatalf("unexpected managed backend: %s", cfg.ManagedProfiles.Backend)
+	}
+}
+
+func TestRejectBackendCallbackOffPublicOrigin(t *testing.T) {
+	cfg := Default()
+	cfg.Server.PublicURL = "https://bridge.example"
+	cfg.Security.CookieSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	cfg.Profiles = []ProfileConfig{{Me: "https://eric.example/", Backend: "authentik", AllowedSubjects: []string{"sub"}}}
+	cfg.Backends = map[string]BackendConfig{"authentik": {
+		Type: "authentik", Issuer: "https://auth.example/", ClientID: "id", ClientSecret: "secret", RedirectURI: "https://other.example/auth/callback",
+	}}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "same origin as server.public_url") {
+		t.Fatalf("expected callback origin rejection, got %v", err)
 	}
 }

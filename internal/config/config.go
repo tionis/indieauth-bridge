@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -304,8 +305,14 @@ func (cfg *Config) Validate() error {
 		if _, err := security.ValidateHTTPSURL(b.Issuer, cfg.Security.DevMode || !cfg.Security.RequireHTTPS); err != nil {
 			return fmt.Errorf("backends.%s.issuer: %w", name, err)
 		}
-		if _, err := security.ValidateHTTPSURL(b.RedirectURI, cfg.Security.DevMode || !cfg.Security.RequireHTTPS); err != nil {
+		redirectURL, err := security.ValidateHTTPSURL(b.RedirectURI, cfg.Security.DevMode || !cfg.Security.RequireHTTPS)
+		if err != nil {
 			return fmt.Errorf("backends.%s.redirect_uri: %w", name, err)
+		}
+		// The browser binding cookie is set on public_url and must reach the
+		// callback, so the callback has to live on the same origin.
+		if publicOrigin, err := url.Parse(cfg.Server.PublicURL); err != nil || !security.SameOrigin(publicOrigin, redirectURL) {
+			return fmt.Errorf("backends.%s.redirect_uri must be on the same origin as server.public_url", name)
 		}
 		if len(b.Scopes) == 0 {
 			b.Scopes = []string{"openid", "profile", "email"}

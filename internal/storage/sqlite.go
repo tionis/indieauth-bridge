@@ -151,6 +151,12 @@ func (s *SQLite) migrate(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.applyMigration(ctx, 5, "browser_binding", []string{
+		`ALTER TABLE auth_requests ADD COLUMN browser_binding TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE consent_requests ADD COLUMN browser_binding TEXT NOT NULL DEFAULT ''`,
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -191,22 +197,22 @@ func (s *SQLite) CreateAuthRequest(ctx context.Context, ar AuthRequest) error {
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO auth_requests
-		(id, backend, backend_state, backend_state_value, me, client_id, redirect_uri, scope, client_state, code_challenge, code_challenge_method, profile_json, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id, backend, backend_state, backend_state_value, me, client_id, redirect_uri, scope, client_state, code_challenge, code_challenge_method, profile_json, browser_binding, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ar.ID, ar.Backend, stateJSON, ar.BackendState.State, ar.Me, ar.ClientID, ar.RedirectURI, ar.Scope, ar.ClientState,
-		ar.CodeChallenge, ar.CodeChallengeMethod, ar.ProfileJSON, ar.ExpiresAt.Unix(), ar.CreatedAt.Unix())
+		ar.CodeChallenge, ar.CodeChallengeMethod, ar.ProfileJSON, ar.BrowserBinding, ar.ExpiresAt.Unix(), ar.CreatedAt.Unix())
 	return err
 }
 
 func (s *SQLite) GetAuthRequestByBackendState(ctx context.Context, backendName, state string) (AuthRequest, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, backend, backend_state, me, client_id, redirect_uri, scope, client_state,
-		code_challenge, code_challenge_method, profile_json, expires_at, created_at
+		code_challenge, code_challenge_method, profile_json, browser_binding, expires_at, created_at
 		FROM auth_requests WHERE backend = ? AND backend_state_value = ?`, backendName, state)
 	var ar AuthRequest
 	var stateJSON []byte
 	var expiresAt, createdAt int64
 	err := row.Scan(&ar.ID, &ar.Backend, &stateJSON, &ar.Me, &ar.ClientID, &ar.RedirectURI, &ar.Scope, &ar.ClientState,
-		&ar.CodeChallenge, &ar.CodeChallengeMethod, &ar.ProfileJSON, &expiresAt, &createdAt)
+		&ar.CodeChallenge, &ar.CodeChallengeMethod, &ar.ProfileJSON, &ar.BrowserBinding, &expiresAt, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AuthRequest{}, ErrNotFound
 	}
@@ -330,21 +336,21 @@ func (s *SQLite) RevokeAccessToken(ctx context.Context, token string, now time.T
 
 func (s *SQLite) CreateConsentRequest(ctx context.Context, cr ConsentRequest) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO consent_requests
-		(id, csrf_token, me, client_id, redirect_uri, scope, client_state, code_challenge, code_challenge_method, profile_json, subject, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id, csrf_token, me, client_id, redirect_uri, scope, client_state, code_challenge, code_challenge_method, profile_json, subject, browser_binding, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		cr.ID, cr.CSRFToken, cr.Me, cr.ClientID, cr.RedirectURI, cr.Scope, cr.ClientState, cr.CodeChallenge,
-		cr.CodeChallengeMethod, cr.ProfileJSON, cr.Subject, cr.ExpiresAt.Unix(), cr.CreatedAt.Unix())
+		cr.CodeChallengeMethod, cr.ProfileJSON, cr.Subject, cr.BrowserBinding, cr.ExpiresAt.Unix(), cr.CreatedAt.Unix())
 	return err
 }
 
 func (s *SQLite) GetConsentRequest(ctx context.Context, id string, now time.Time) (ConsentRequest, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT id, csrf_token, me, client_id, redirect_uri, scope, client_state,
-		code_challenge, code_challenge_method, profile_json, subject, expires_at, created_at
+		code_challenge, code_challenge_method, profile_json, subject, browser_binding, expires_at, created_at
 		FROM consent_requests WHERE id = ?`, id)
 	var cr ConsentRequest
 	var expiresAt, createdAt int64
 	err := row.Scan(&cr.ID, &cr.CSRFToken, &cr.Me, &cr.ClientID, &cr.RedirectURI, &cr.Scope, &cr.ClientState,
-		&cr.CodeChallenge, &cr.CodeChallengeMethod, &cr.ProfileJSON, &cr.Subject, &expiresAt, &createdAt)
+		&cr.CodeChallenge, &cr.CodeChallengeMethod, &cr.ProfileJSON, &cr.Subject, &cr.BrowserBinding, &expiresAt, &createdAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConsentRequest{}, ErrNotFound
 	}

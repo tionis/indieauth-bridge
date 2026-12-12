@@ -41,6 +41,7 @@ Secure defaults:
 - Authorization codes are short-lived, hashed at rest, and one-use.
 - Access tokens are stored hashed at rest.
 - OIDC state and nonce are generated with `crypto/rand` and validated.
+- Each sign-in and setup is bound to the browser that started it by an `HttpOnly`, `SameSite=Lax` cookie (`__Host-iab_binding` over HTTPS). A callback or consent link opened in another browser is rejected, so an attacker cannot forward their own half-finished sign-in to someone else. Each backend's `redirect_uri` must therefore be on the same origin as `server.public_url`.
 - Redirect URIs must either share origin with `client_id` or be declared by IndieAuth client metadata.
 - A consent screen is shown before the bridge redirects back to the IndieAuth client by default.
 - Public auth endpoints are protected by a small IP-based rate limiter.
@@ -494,6 +495,7 @@ Operational responsibilities:
 - `invalid or expired state`: the OIDC callback is stale, repeated, or did not originate from this bridge.
 - `identity is not allowed`: the authentik user authenticated correctly but does not match the requested profile mapping.
 - OIDC discovery failures: verify the authentik issuer URL and that the bridge can reach authentik from the container network.
+- `this sign-in was started in a different browser or has expired`: the callback arrived without the browser binding cookie set when the sign-in started. Start again in one browser, and check that the backend `redirect_uri` is on the same origin as `server.public_url` and that cookies are not blocked for the bridge.
 - Consent page expired: restart the IndieAuth login flow; consent requests share the short authorization-code TTL.
 - indieauth.com login compatibility: indieauth.com uses an older Web Sign-In flow without PKCE. Empty-scope sign-in requests are accepted for profile verification, while token exchange still requires PKCE when `security.require_pkce` is true.
 - Client metadata fetch rejected: the `client_id` host may resolve to a private or local address; this is blocked outside dev mode to reduce SSRF risk.

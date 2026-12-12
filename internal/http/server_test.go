@@ -15,6 +15,7 @@ import (
 
 	"github.com/eric/indieauth-bridge/internal/backends"
 	"github.com/eric/indieauth-bridge/internal/config"
+	"github.com/eric/indieauth-bridge/internal/security"
 	"github.com/eric/indieauth-bridge/internal/storage"
 )
 
@@ -117,7 +118,7 @@ func TestHumanReadableHealthPage(t *testing.T) {
 
 func TestThemeToggleAssetsAndPolicy(t *testing.T) {
 	app := newTestServer(t)
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 	for _, path := range []string{"/", "/health", "/test"} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -154,7 +155,7 @@ func TestThemeToggleAssetsAndPolicy(t *testing.T) {
 
 func TestAuthorizeCallbackAndTokenFlow(t *testing.T) {
 	app := newTestServer(t)
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 	verifier := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
 	challenge := pkceChallenge(verifier)
 
@@ -283,14 +284,15 @@ func TestDynamicProfileAuthorizeAndCallback(t *testing.T) {
 		"&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback" +
 		"&state=client-state&scope=profile&code_challenge=" + url.QueryEscape(pkceChallenge(verifier)) +
 		"&code_challenge_method=S256"
+	browser := newTestBrowser(app.Routes())
 	rec := httptest.NewRecorder()
-	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, authURL, nil))
+	browser.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, authURL, nil))
 	if rec.Code != http.StatusFound {
 		t.Fatalf("authorize status = %d body=%s", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/callback?state=oidc-state&code=oidc-code", nil))
+	browser.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/callback?state=oidc-state&code=oidc-code", nil))
 	if rec.Code != http.StatusFound {
 		t.Fatalf("callback status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -309,7 +311,7 @@ func TestSetupReturnsAuthenticatedMetadataTag(t *testing.T) {
 	app.cfg.DynamicProfiles.Backend = "authentik"
 	app.cfg.ManagedProfiles.Enabled = true
 	app.cfg.ManagedProfiles.Backend = "authentik"
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/setup", nil))
@@ -388,13 +390,14 @@ func TestManagedProfileAuthorizeUsesStoredImmutableBinding(t *testing.T) {
 	verifier := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
 	authURL := "/authorize?response_type=code&me=http%3A%2F%2Fbridge.example%2F%40eric&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=client-state&scope=profile&code_challenge=" +
 		url.QueryEscape(pkceChallenge(verifier)) + "&code_challenge_method=S256"
+	browser := newTestBrowser(app.Routes())
 	rec := httptest.NewRecorder()
-	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, authURL, nil))
+	browser.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, authURL, nil))
 	if rec.Code != http.StatusFound {
 		t.Fatalf("authorize status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/callback?state=oidc-state&code=oidc-code", nil))
+	browser.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/callback?state=oidc-state&code=oidc-code", nil))
 	if rec.Code != http.StatusFound {
 		t.Fatalf("callback status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -726,7 +729,7 @@ func TestEmbeddedIndieAuthClientLegacyVerification(t *testing.T) {
 func TestConsentApprovalFlow(t *testing.T) {
 	app := newTestServer(t)
 	app.cfg.Security.ConsentRequired = true
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 	verifier := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
 	challenge := pkceChallenge(verifier)
 
@@ -796,7 +799,7 @@ func TestConsentApprovalFlow(t *testing.T) {
 
 func TestLegacyIndieAuthAuthorizeAndProfileExchange(t *testing.T) {
 	app := newTestServer(t)
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 
 	authURL := "/authorize?me=https%3A%2F%2Feric.example%2F&scope&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=client-state"
 	rec := httptest.NewRecorder()
@@ -842,7 +845,7 @@ func TestLegacyIndieAuthAuthorizeAndProfileExchange(t *testing.T) {
 
 func TestLegacyIndieAuthCodeCannotUseTokenEndpointWhenPKCERequired(t *testing.T) {
 	app := newTestServer(t)
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 
 	authURL := "/authorize?me=https%3A%2F%2Feric.example%2F&scope&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=client-state"
 	rec := httptest.NewRecorder()
@@ -879,7 +882,7 @@ func TestLegacyIndieAuthCodeCannotUseTokenEndpointWhenPKCERequired(t *testing.T)
 func TestConsentInvalidCSRFDoesNotConsumeRequest(t *testing.T) {
 	app := newTestServer(t)
 	app.cfg.Security.ConsentRequired = true
-	handler := app.Routes()
+	handler := newTestBrowser(app.Routes())
 	consentID := createConsentRequest(t, app)
 
 	form := url.Values{
@@ -890,12 +893,114 @@ func TestConsentInvalidCSRFDoesNotConsumeRequest(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/consent", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: browserBindingCookie, Value: testBindingValue})
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid consent token") {
 		t.Fatalf("invalid csrf status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	if _, err := app.store.GetConsentRequest(context.Background(), consentID, time.Now()); err != nil {
 		t.Fatalf("consent request should remain after invalid csrf: %v", err)
+	}
+}
+
+func TestCallbackRejectsDifferentBrowser(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cookie  *http.Cookie
+		prepare func(*Server)
+		startAt string
+	}{
+		{name: "authorize without cookie", startAt: "/authorize?response_type=code&me=https%3A%2F%2Feric.example%2F&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=client-state&code_challenge=" + url.QueryEscape(pkceChallenge("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) + "&code_challenge_method=S256"},
+		{name: "authorize with other cookie", cookie: &http.Cookie{Name: browserBindingCookie, Value: testBindingValue}, startAt: "/authorize?response_type=code&me=https%3A%2F%2Feric.example%2F&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=client-state&code_challenge=" + url.QueryEscape(pkceChallenge("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) + "&code_challenge_method=S256"},
+		{name: "setup forwarded to victim", startAt: "/setup", prepare: func(app *Server) {
+			app.cfg.DynamicProfiles.Enabled = true
+			app.cfg.DynamicProfiles.Backend = "authentik"
+			app.cfg.ManagedProfiles.Enabled = true
+			app.cfg.ManagedProfiles.Backend = "authentik"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newTestServer(t)
+			if tc.prepare != nil {
+				tc.prepare(app)
+			}
+			attacker := newTestBrowser(app.Routes())
+			rec := httptest.NewRecorder()
+			attacker.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.startAt, nil))
+			if rec.Code != http.StatusFound {
+				t.Fatalf("start status = %d body=%s", rec.Code, rec.Body.String())
+			}
+
+			// The attacker forwards the callback link; the victim's browser
+			// lacks the attacker's binding cookie.
+			rec = httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/auth/callback?state=oidc-state&code=oidc-code", nil)
+			if tc.cookie != nil {
+				req.AddCookie(tc.cookie)
+			}
+			app.Routes().ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("callback status = %d body=%s", rec.Code, rec.Body.String())
+			}
+			if loc := rec.Header().Get("Location"); loc != "" {
+				t.Fatalf("callback should not redirect, got %s", loc)
+			}
+			if strings.Contains(rec.Body.String(), "auth-sub") {
+				t.Fatal("callback revealed the attacker's identity")
+			}
+		})
+	}
+}
+
+func TestConsentRejectsDifferentBrowser(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.Security.ConsentRequired = true
+	consentID := createConsentRequest(t, app)
+
+	rec := httptest.NewRecorder()
+	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/consent?id="+url.QueryEscape(consentID), nil))
+	if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "csrf-token") {
+		t.Fatalf("consent page without binding: status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	form := url.Values{"id": {consentID}, "csrf": {"csrf-token"}, "decision": {"approve"}}
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/consent", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	app.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+		t.Fatalf("consent approval without binding: status = %d location=%s", rec.Code, rec.Header().Get("Location"))
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/consent?id="+url.QueryEscape(consentID), nil)
+	req.AddCookie(&http.Cookie{Name: browserBindingCookie, Value: testBindingValue})
+	app.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("consent page with binding: status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestBrowserBindingCookieAttributes(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.Server.PublicURL = "https://bridge.example"
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	// A malformed planted value must be replaced, not reused.
+	req.AddCookie(&http.Cookie{Name: secureBrowserBindingCookie, Value: "short"})
+	if _, err := app.ensureBrowserBinding(rec, req); err != nil {
+		t.Fatal(err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one cookie, got %d", len(cookies))
+	}
+	c := cookies[0]
+	if c.Name != secureBrowserBindingCookie || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.Domain != "" {
+		t.Fatalf("unexpected binding cookie: %+v", c)
+	}
+	if !validBindingValue(c.Value) {
+		t.Fatalf("planted malformed value was reused: %q", c.Value)
 	}
 }
 
@@ -976,6 +1081,9 @@ func newTestServer(t *testing.T) *Server {
 	return app
 }
 
+// testBindingValue is a well-formed browser binding cookie value.
+const testBindingValue = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+
 func createConsentRequest(t *testing.T, app *Server) string {
 	t.Helper()
 	now := time.Now()
@@ -989,8 +1097,10 @@ func createConsentRequest(t *testing.T, app *Server) string {
 		Scope:       "profile",
 		ClientState: "client-state",
 		Subject:     "auth-sub",
-		ExpiresAt:   now.Add(time.Minute),
-		CreatedAt:   now,
+		// Matches the cookie value testBindingValue.
+		BrowserBinding: security.HashToken(testBindingValue),
+		ExpiresAt:      now.Add(time.Minute),
+		CreatedAt:      now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1024,4 +1134,33 @@ func (w testWriter) Write(p []byte) (int, error) {
 func pkceChallenge(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// testBrowser keeps cookies across requests like a browser would, so tests
+// can drive flows that depend on the browser binding cookie.
+type testBrowser struct {
+	handler http.Handler
+	cookies map[string]*http.Cookie
+}
+
+func newTestBrowser(handler http.Handler) *testBrowser {
+	return &testBrowser{handler: handler, cookies: map[string]*http.Cookie{}}
+}
+
+func (b *testBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	for _, cookie := range b.cookies {
+		r.AddCookie(cookie)
+	}
+	b.handler.ServeHTTP(w, r)
+	rec, ok := w.(*httptest.ResponseRecorder)
+	if !ok {
+		return
+	}
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.MaxAge < 0 {
+			delete(b.cookies, cookie.Name)
+			continue
+		}
+		b.cookies[cookie.Name] = cookie
+	}
 }

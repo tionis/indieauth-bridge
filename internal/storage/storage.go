@@ -28,8 +28,11 @@ type AuthRequest struct {
 	CodeChallenge       string
 	CodeChallengeMethod string
 	ProfileJSON         []byte
-	ExpiresAt           time.Time
-	CreatedAt           time.Time
+	// BrowserBinding is the hash of the browser binding cookie set when the
+	// request started; the callback must present the same cookie.
+	BrowserBinding string
+	ExpiresAt      time.Time
+	CreatedAt      time.Time
 }
 
 type AuthorizationCode struct {
@@ -68,8 +71,11 @@ type ConsentRequest struct {
 	CodeChallengeMethod string
 	ProfileJSON         []byte
 	Subject             string
-	ExpiresAt           time.Time
-	CreatedAt           time.Time
+	// BrowserBinding is copied from the auth request so only the browser that
+	// signed in can view or answer the consent prompt.
+	BrowserBinding string
+	ExpiresAt      time.Time
+	CreatedAt      time.Time
 }
 
 type AuditEvent struct {
