@@ -177,21 +177,45 @@ func ValidateProfileURL(raw string, allowHTTP, allowPortAndIP bool) (*url.URL, e
 	if u.Fragment != "" || strings.Contains(raw, "#") {
 		return nil, errors.New("profile URL must not contain a fragment")
 	}
-	for _, segment := range strings.Split(u.EscapedPath(), "/") {
-		switch strings.ToLower(segment) {
-		case ".", "..", "%2e", "%2e%2e", ".%2e", "%2e.":
-			return nil, errors.New("profile URL must not contain . or .. path segments")
+	// Check the decoded path too: a server that decodes %2f before splitting
+	// sees "/~eric%2f%2e%2e" as /~eric/..
+	for _, path := range []string{u.EscapedPath(), u.Path} {
+		for _, segment := range strings.Split(path, "/") {
+			switch strings.ToLower(segment) {
+			case ".", "..", "%2e", "%2e%2e", ".%2e", "%2e.":
+				return nil, errors.New("profile URL must not contain . or .. path segments")
+			}
 		}
 	}
 	if !allowPortAndIP {
 		if u.Port() != "" {
 			return nil, errors.New("profile URL must not contain a port")
 		}
-		if net.ParseIP(u.Hostname()) != nil {
+		if net.ParseIP(u.Hostname()) != nil || numericHost(u.Hostname()) {
 			return nil, errors.New("profile URL host must be a domain name, not an IP address")
 		}
 	}
 	return u, nil
+}
+
+// numericHost reports whether host's last label is a number, as in "0",
+// "2130706433", "127.1" or "0x7f.1". No top-level domain is numeric, and
+// resolvers read such names as IPv4 addresses.
+func numericHost(host string) bool {
+	host = strings.TrimSuffix(host, ".")
+	label := strings.ToLower(host[strings.LastIndex(host, ".")+1:])
+	if label == "" {
+		return false
+	}
+	digits := strings.TrimPrefix(label, "0x")
+	if digits == "" {
+		return true
+	}
+	base := "0123456789"
+	if digits != label {
+		base = "0123456789abcdef"
+	}
+	return strings.Trim(digits, base) == ""
 }
 
 func SameOrigin(a, b *url.URL) bool {

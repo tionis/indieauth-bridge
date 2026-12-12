@@ -78,7 +78,7 @@ func TestValidateRedirectURI(t *testing.T) {
 }
 
 func TestValidateProfileURL(t *testing.T) {
-	for _, raw := range []string{"https://eric.example/", "https://eric.example/~eric/", "https://eric.example/?u=1"} {
+	for _, raw := range []string{"https://eric.example/", "https://eric.example/~eric/", "https://eric.example/?u=1", "https://eric.example./", "https://1password.example/", "https://example.cafe/", "https://a.b0/"} {
 		if _, err := ValidateProfileURL(raw, false, false); err != nil {
 			t.Errorf("%s rejected: %v", raw, err)
 		}
@@ -92,6 +92,12 @@ func TestValidateProfileURL(t *testing.T) {
 		"https://192.0.2.1/",
 		"https://[2001:db8::1]/",
 		"https://user@eric.example/",
+		"https://0/",
+		"https://2130706433/",
+		"https://127.1/",
+		"https://0x7f.1/",
+		"https://eric.example/~eric%2f%2e%2e%2f~mallory",
+		"https://eric.example/%2f%2e",
 	} {
 		if _, err := ValidateProfileURL(raw, false, false); err == nil {
 			t.Errorf("%s accepted", raw)
