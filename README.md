@@ -315,6 +315,16 @@ Metadata example:
 }
 ```
 
+`/introspect` is open by default: anyone holding an access token can look it
+up. To require resource servers to authenticate (RFC 7662), give each a random
+secret of at least 32 bytes and have it send `Authorization: Bearer <secret>`:
+
+```yaml
+security:
+  introspection_bearer_tokens:
+    - "output of: openssl rand -base64 48"
+```
+
 ## Reverse Proxy
 
 Caddy:

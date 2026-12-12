@@ -1262,6 +1262,11 @@ func (s *Server) handleAuthorizationCodeProfile(w http.ResponseWriter, r *http.R
 func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
+	if !s.introspectionCallerAllowed(r) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="introspection"`)
+		writeOAuthError(w, http.StatusUnauthorized, "invalid_client", "introspection requires a bearer token")
+		return
+	}
 	if err := r.ParseForm(); err != nil {
 		writeOAuthError(w, http.StatusBadRequest, "invalid_request", "invalid form body")
 		return
@@ -1291,6 +1296,27 @@ func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+// introspectionCallerAllowed checks the caller's bearer token when
+// introspection_bearer_tokens is configured.
+func (s *Server) introspectionCallerAllowed(r *http.Request) bool {
+	allowed := s.cfg.Security.IntrospectionBearerTokens
+	if len(allowed) == 0 {
+		return true
+	}
+	presented, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || presented == "" {
+		return false
+	}
+	match := false
+	for _, token := range allowed {
+		// Compare against every token so timing does not reveal which matched.
+		if security.ConstantTimeEqual(presented, token) {
+			match = true
+		}
+	}
+	return match
 }
 
 func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {

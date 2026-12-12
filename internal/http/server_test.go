@@ -1104,6 +1104,36 @@ func TestLegacySignInCanBeDisabled(t *testing.T) {
 	}
 }
 
+func TestIntrospectionCanRequireBearerToken(t *testing.T) {
+	app := newTestServer(t)
+	secret := strings.Repeat("s", 32)
+	app.cfg.Security.IntrospectionBearerTokens = []string{secret}
+	now := time.Now()
+	if err := app.store.CreateAccessToken(context.Background(), "access", storage.AccessToken{
+		Me: "https://eric.example/", ExpiresAt: now.Add(time.Hour), CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	introspect := func(auth string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/introspect", strings.NewReader("token=access"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		app.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+	for _, auth := range []string{"", "Bearer wrong", "Basic " + secret, "Bearer "} {
+		if rec := introspect(auth); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "eric.example") {
+			t.Fatalf("auth %q: status=%d body=%s", auth, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := introspect("Bearer " + secret); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"active":true`) {
+		t.Fatalf("authorized introspection failed: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -72,7 +72,11 @@ type SecurityConfig struct {
 	// sent by indieauth.com) even when RequirePKCE is set. Such codes can
 	// only be redeemed for the profile URL, never for a token.
 	AllowLegacySignIn bool `yaml:"allow_legacy_sign_in"`
-	DevMode           bool `yaml:"dev_mode"`
+	// IntrospectionBearerTokens, when set, are the secrets resource servers
+	// must send as "Authorization: Bearer ..." to call /introspect
+	// (RFC 7662 section 2.1). Empty leaves /introspect open.
+	IntrospectionBearerTokens []string `yaml:"introspection_bearer_tokens"`
+	DevMode                   bool     `yaml:"dev_mode"`
 }
 
 type RateLimitConfig struct {
@@ -297,6 +301,11 @@ func (cfg *Config) Validate() error {
 		}
 		cfg.Security.CookieSecret = secret
 		cfg.Security.CookieSecretGenerated = true
+	}
+	for i, token := range cfg.Security.IntrospectionBearerTokens {
+		if len(token) < minCookieSecretBytes {
+			return fmt.Errorf("security.introspection_bearer_tokens[%d] must be at least %d bytes", i, minCookieSecretBytes)
+		}
 	}
 	if cfg.Security.CodeTTL.Duration <= 0 || cfg.Security.AuthRequestTTL.Duration <= 0 || cfg.Security.AccessTokenTTL.Duration <= 0 {
 		return errors.New("security TTL values must be positive")
