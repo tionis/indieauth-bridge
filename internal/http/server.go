@@ -454,7 +454,18 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /introspect", s.handleIntrospect)
 	mux.HandleFunc("POST /revoke", s.handleRevoke)
 	mux.HandleFunc("GET /{profile}", s.handleManagedProfile)
-	return s.securityHeaders(s.rateLimit(mux))
+	return s.securityHeaders(s.rateLimit(limitRequestBody(mux)))
+}
+
+// maxRequestBodyBytes caps every request body. The largest legitimate bodies
+// are small forms; without a cap, ParseForm reads up to 10 MB.
+const maxRequestBodyBytes = 64 << 10
+
+func limitRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) rateLimit(next http.Handler) http.Handler {

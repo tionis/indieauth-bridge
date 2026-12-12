@@ -71,11 +71,7 @@ func main() {
 		os.Exit(1)
 	}
 	app := bridgehttp.NewServer(cfg, store, backendMap, logger)
-	server := &http.Server{
-		Addr:              cfg.Server.Listen,
-		Handler:           app.Routes(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	server := newHTTPServer(cfg.Server.Listen, app.Routes())
 
 	go periodicCleanup(ctx, logger, store)
 	go func() {
@@ -92,6 +88,22 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "err", err)
 		os.Exit(1)
+	}
+}
+
+// newHTTPServer bounds how long a client may hold a connection, so slow or
+// idle clients cannot pin goroutines. WriteTimeout leaves room for
+// /authorize, which may fetch a profile page and client metadata (5 seconds
+// each) and discover the OIDC provider before it responds.
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 }
 

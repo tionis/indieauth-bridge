@@ -33,3 +33,13 @@ func TestRunHealthcheckRejectsNonHTTPURL(t *testing.T) {
 		t.Fatalf("runHealthcheck() = %d, want 2", got)
 	}
 }
+
+func TestNewHTTPServerBoundsSlowClients(t *testing.T) {
+	server := newHTTPServer(":0", http.NotFoundHandler())
+	if server.ReadHeaderTimeout <= 0 || server.ReadTimeout <= 0 || server.WriteTimeout <= 0 || server.IdleTimeout <= 0 {
+		t.Fatalf("all server timeouts must be set: %+v", server)
+	}
+	if server.MaxHeaderBytes <= 0 || server.MaxHeaderBytes > 1<<20 {
+		t.Fatalf("unexpected MaxHeaderBytes %d", server.MaxHeaderBytes)
+	}
+}

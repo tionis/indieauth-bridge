@@ -962,6 +962,20 @@ func TestProfileReleaseFollowsGrantedScope(t *testing.T) {
 	}
 }
 
+func TestOversizedRequestBodiesAreRejected(t *testing.T) {
+	app := newTestServer(t)
+	for _, path := range []string{"/token", "/authorize", "/introspect", "/revoke", "/consent"} {
+		body := "code=" + strings.Repeat("a", maxRequestBodyBytes+1)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		app.Routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid form body") {
+			t.Fatalf("%s: status = %d body=%s", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
