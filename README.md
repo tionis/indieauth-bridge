@@ -41,6 +41,7 @@ Secure defaults:
 - Authorization codes are short-lived, hashed at rest, and one-use.
 - Access tokens are stored hashed at rest.
 - OIDC state and nonce are generated with `crypto/rand` and validated.
+- A sign-in without any scope only authenticates: `/token` then answers with `me` (and nothing else) instead of an access token, as IndieAuth requires.
 - Profile data follows the granted scope: the token, profile and introspection responses include the `profile` object only for the `profile` scope, and its email only when `email` is granted too.
 - Each sign-in and setup is bound to the browser that started it by an `HttpOnly`, `SameSite=Lax` cookie (`__Host-iab_binding` over HTTPS). A callback or consent link opened in another browser is rejected, so an attacker cannot forward their own half-finished sign-in to someone else. Each backend's `redirect_uri` must therefore be on the same origin as `server.public_url`.
 - Redirect URIs must either share origin with `client_id` or be declared by IndieAuth client metadata.

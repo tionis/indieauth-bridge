@@ -943,7 +943,17 @@ func TestProfileReleaseFollowsGrantedScope(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			handler.ServeHTTP(rec, req)
 			var token map[string]any
-			if err := json.Unmarshal(rec.Body.Bytes(), &token); err != nil || token["access_token"] == nil {
+			if err := json.Unmarshal(rec.Body.Bytes(), &token); err != nil {
+				t.Fatalf("token response: status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			if tc.scope == "" {
+				// IndieAuth 5.3.3: no scope, no access token; only the profile URL.
+				if rec.Code != http.StatusOK || token["access_token"] != nil || token["me"] != "https://eric.example/" || token["profile"] != nil {
+					t.Fatalf("scopeless token response: status=%d body=%s", rec.Code, rec.Body.String())
+				}
+				return
+			}
+			if token["access_token"] == nil {
 				t.Fatalf("token response: status=%d body=%s", rec.Code, rec.Body.String())
 			}
 			rec = httptest.NewRecorder()

@@ -1196,6 +1196,14 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if strings.TrimSpace(rec.Scope) == "" {
+		// IndieAuth 5.3.3: a code issued without scope authenticates the user
+		// but must not yield an access token. Answer with the profile URL
+		// response, as the authorization endpoint would.
+		s.audit(r.Context(), "profile_url_issued", "", rec.Me, rec.ClientID)
+		writeJSON(w, http.StatusOK, profileURLResponse(rec.Me, rec.ProfileJSON))
+		return
+	}
 	token, err := security.RandomToken()
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "token creation failed")
@@ -1266,16 +1274,20 @@ func (s *Server) handleAuthorizationCodeProfile(w http.ResponseWriter, r *http.R
 		return
 	}
 	s.audit(r.Context(), "authorization_code_profile_returned", "", rec.Me, rec.ClientID)
-	response := map[string]any{
-		"me": rec.Me,
-	}
-	if len(rec.ProfileJSON) > 0 {
+	writeJSON(w, http.StatusOK, profileURLResponse(rec.Me, rec.ProfileJSON))
+}
+
+// profileURLResponse is the IndieAuth profile URL response: the signed-in
+// profile URL and, if released, its profile information.
+func profileURLResponse(me string, profileJSON []byte) map[string]any {
+	response := map[string]any{"me": me}
+	if len(profileJSON) > 0 {
 		var profile map[string]any
-		if err := json.Unmarshal(rec.ProfileJSON, &profile); err == nil {
+		if err := json.Unmarshal(profileJSON, &profile); err == nil {
 			response["profile"] = profile
 		}
 	}
-	writeJSON(w, http.StatusOK, response)
+	return response
 }
 
 func (s *Server) handleIntrospect(w http.ResponseWriter, r *http.Request) {
