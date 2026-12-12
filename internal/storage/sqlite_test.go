@@ -222,3 +222,39 @@ func TestCleanupPrunesOldAuditEvents(t *testing.T) {
 		t.Fatalf("expected only the recent audit event to remain, got %d", count)
 	}
 }
+
+func TestAuthorizationCodeReplayRevokesIssuedTokens(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	if err := store.CreateAuthorizationCode(ctx, "code", AuthorizationCode{ExpiresAt: now.Add(time.Minute), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := store.ConsumeAuthorizationCode(ctx, "code", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateAccessToken(ctx, "token", AccessToken{CodeHash: rec.CodeHash, ExpiresAt: now.Add(time.Hour), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateAccessToken(ctx, "unrelated", AccessToken{CodeHash: "other", ExpiresAt: now.Add(time.Hour), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	// Cleanup between the two uses must not forget that the code was used.
+	if err := store.Cleanup(ctx, now, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ConsumeAuthorizationCode(ctx, "code", now); err != ErrUsed {
+		t.Fatalf("expected used error, got %v", err)
+	}
+	if _, err := store.GetAccessToken(ctx, "token", now); err != ErrRevoked {
+		t.Fatalf("token from a replayed code should be revoked, got %v", err)
+	}
+	if _, err := store.GetAccessToken(ctx, "unrelated", now); err != nil {
+		t.Fatalf("unrelated token should stay valid: %v", err)
+	}
+}

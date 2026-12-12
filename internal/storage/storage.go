@@ -49,7 +49,10 @@ type AuthorizationCode struct {
 }
 
 type AccessToken struct {
-	TokenHash   string
+	TokenHash string
+	// CodeHash names the authorization code the token was issued for, so a
+	// replay of that code can revoke it.
+	CodeHash    string
 	Me          string
 	ClientID    string
 	Scope       string

@@ -162,6 +162,12 @@ func (s *SQLite) migrate(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	if err := s.applyMigration(ctx, 7, "access_token_code_hash", []string{
+		`ALTER TABLE access_tokens ADD COLUMN code_hash TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS idx_access_tokens_code_hash ON access_tokens(code_hash)`,
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -275,6 +281,14 @@ func (s *SQLite) ConsumeAuthorizationCode(ctx context.Context, code string, now 
 	rec.ExpiresAt = time.Unix(expiresAt, 0)
 	rec.CreatedAt = time.Unix(createdAt, 0)
 	if usedAt.Valid {
+		// A second use means the code leaked: revoke what the first use
+		// issued (RFC 6749 section 4.1.2).
+		if _, err := tx.ExecContext(ctx, `UPDATE access_tokens SET revoked_at = ? WHERE code_hash = ? AND revoked_at IS NULL`, now.Unix(), hash); err != nil {
+			return AuthorizationCode{}, err
+		}
+		if err := tx.Commit(); err != nil {
+			return AuthorizationCode{}, err
+		}
 		return AuthorizationCode{}, ErrUsed
 	}
 	if !now.Before(rec.ExpiresAt) {
@@ -300,9 +314,9 @@ func (s *SQLite) ConsumeAuthorizationCode(ctx context.Context, code string, now 
 func (s *SQLite) CreateAccessToken(ctx context.Context, token string, rec AccessToken) error {
 	rec.TokenHash = security.HashToken(token)
 	_, err := s.db.ExecContext(ctx, `INSERT INTO access_tokens
-		(token_hash, me, client_id, scope, profile_json, expires_at, created_at, revoked_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
-		rec.TokenHash, rec.Me, rec.ClientID, rec.Scope, rec.ProfileJSON, rec.ExpiresAt.Unix(), rec.CreatedAt.Unix())
+		(token_hash, code_hash, me, client_id, scope, profile_json, expires_at, created_at, revoked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+		rec.TokenHash, rec.CodeHash, rec.Me, rec.ClientID, rec.Scope, rec.ProfileJSON, rec.ExpiresAt.Unix(), rec.CreatedAt.Unix())
 	return err
 }
 
@@ -463,7 +477,8 @@ func (s *SQLite) Cleanup(ctx context.Context, now time.Time, auditRetention time
 	for _, stmt := range []string{
 		`DELETE FROM auth_requests WHERE expires_at <= ?`,
 		`DELETE FROM consent_requests WHERE expires_at <= ?`,
-		`DELETE FROM authorization_codes WHERE expires_at <= ? OR used_at IS NOT NULL`,
+		// Used codes stay until they expire so a replay is still recognised.
+		`DELETE FROM authorization_codes WHERE expires_at <= ?`,
 		`DELETE FROM access_tokens WHERE expires_at <= ?`,
 	} {
 		if _, err := s.db.ExecContext(ctx, stmt, cutoff); err != nil {

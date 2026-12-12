@@ -1153,6 +1153,9 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	}
 	rec, err := s.store.ConsumeAuthorizationCode(r.Context(), code, s.now())
 	if err != nil {
+		if errors.Is(err, storage.ErrUsed) {
+			s.audit(r.Context(), "authorization_code_replayed", "", "", r.Form.Get("client_id"))
+		}
 		s.audit(r.Context(), "token_exchange_rejected", "", "", r.Form.Get("client_id"))
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid")
 		return
@@ -1181,6 +1184,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	if err := s.store.CreateAccessToken(r.Context(), token, storage.AccessToken{
+		CodeHash:    rec.CodeHash,
 		Me:          rec.Me,
 		ClientID:    rec.ClientID,
 		Scope:       rec.Scope,
