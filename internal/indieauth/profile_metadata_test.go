@@ -69,3 +69,39 @@ func TestDiscoverProfileIdentityBlocksPrivateAddressWithHTTPAllowed(t *testing.T
 		t.Fatal("profile on a loopback address should be refused when only http is allowed")
 	}
 }
+
+func TestIdentityMetadataIgnoresTextThatOnlyLooksLikeMarkup(t *testing.T) {
+	tag := `<meta name="indieauth-identity" content="https://auth.example/ attacker">`
+	for name, page := range map[string]string{
+		"comment":         `<html><head><!-- ` + tag + ` --></head><body></body></html>`,
+		"script string":   `<html><head><script>var s = '` + tag + `';</script></head></html>`,
+		"textarea":        `<html><head></head><body><textarea>` + tag + `</textarea></body></html>`,
+		"body":            `<html><head><title>x</title></head><body><p>hi</p>` + tag + `</body></html>`,
+		"after content":   `<p>user comment</p>` + tag,
+		"attribute value": `<html><head><link rel="x" title='` + tag + `'></head></html>`,
+	} {
+		if _, _, err := identityMetadataFromHTML([]byte(page), "indieauth-identity", false); err == nil {
+			t.Errorf("%s: identity tag outside the head was accepted", name)
+		}
+	}
+	for name, page := range map[string]string{
+		"explicit head": `<!doctype html><html><head><title>x</title>` + tag + `</head><body></body></html>`,
+		"implicit head": `<!doctype html><title>x</title>` + tag + `<p>hello</p>`,
+	} {
+		_, subject, err := identityMetadataFromHTML([]byte(page), "indieauth-identity", false)
+		if err != nil || subject != "attacker" {
+			t.Errorf("%s: head identity tag not found: %v", name, err)
+		}
+	}
+}
+
+func TestPageDelegatesToBridgeOnlyFromHead(t *testing.T) {
+	base := mustParseURL(t, "https://eric.example/")
+	link := `<link rel="authorization_endpoint" href="https://bridge.example/authorize">`
+	if !pageDelegatesToBridge([]byte(`<head>`+link+`</head>`), base, "https://bridge.example") {
+		t.Fatal("head delegation link not found")
+	}
+	if pageDelegatesToBridge([]byte(`<head></head><body><!-- `+link+` --></body>`), base, "https://bridge.example") {
+		t.Fatal("commented-out delegation link accepted")
+	}
+}

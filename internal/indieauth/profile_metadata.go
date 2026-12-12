@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -17,12 +15,6 @@ import (
 )
 
 const profileMetadataLimit = 256 * 1024
-
-var (
-	metaTagRe     = regexp.MustCompile(`(?is)<meta\s+[^>]*>`)
-	htmlAttrRe    = regexp.MustCompile(`(?is)([a-z_:][a-z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	profileLinkRe = regexp.MustCompile(`(?is)<link\s+[^>]*>`)
-)
 
 type ProfileIdentityBinding struct {
 	Me      string
@@ -164,14 +156,15 @@ func SafeHTTPClient(
 	return &client, nil
 }
 
+// identityMetadataFromHTML reads the identity <meta> tag. Only tags in the
+// document head count, so content a page shows in its body cannot claim it.
 func identityMetadataFromHTML(body []byte, metadataName string, allowHTTP bool) (string, string, error) {
 	var found []string
-	for _, tag := range metaTagRe.FindAll(body, -1) {
-		attrs := htmlAttributes(tag)
-		if !strings.EqualFold(attrs["name"], metadataName) {
+	for _, tag := range scanLinkAndMetaTags(body) {
+		if tag.Name != "meta" || !tag.InHead || !strings.EqualFold(tag.Attrs["name"], metadataName) {
 			continue
 		}
-		if value := strings.TrimSpace(attrs["content"]); value != "" {
+		if value := strings.TrimSpace(tag.Attrs["content"]); value != "" {
 			found = append(found, value)
 		}
 	}
@@ -202,9 +195,11 @@ func pageDelegatesToBridge(body []byte, base *url.URL, bridgePublicURL string) b
 		"indieauth-metadata":     bridge + "/.well-known/oauth-authorization-server",
 		"authorization_endpoint": bridge + "/authorize",
 	}
-	for _, tag := range profileLinkRe.FindAll(body, -1) {
-		attrs := htmlAttributes(tag)
-		href := strings.TrimSpace(attrs["href"])
+	for _, tag := range scanLinkAndMetaTags(body) {
+		if tag.Name != "link" || !tag.InHead {
+			continue
+		}
+		href := strings.TrimSpace(tag.Attrs["href"])
 		if href == "" {
 			continue
 		}
@@ -216,22 +211,10 @@ func pageDelegatesToBridge(body []byte, base *url.URL, bridgePublicURL string) b
 			u = base.ResolveReference(u)
 		}
 		for rel, endpoint := range wanted {
-			if relContains(attrs["rel"], rel) && u.String() == endpoint {
+			if relContains(tag.Attrs["rel"], rel) && u.String() == endpoint {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-func htmlAttributes(tag []byte) map[string]string {
-	attrs := map[string]string{}
-	for _, match := range htmlAttrRe.FindAllSubmatch(tag, -1) {
-		value := match[2]
-		if len(value) == 0 {
-			value = match[3]
-		}
-		attrs[strings.ToLower(string(match[1]))] = html.UnescapeString(string(value))
-	}
-	return attrs
 }

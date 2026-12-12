@@ -9,16 +9,10 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/eric/indieauth-bridge/internal/security"
-)
-
-var (
-	linkTagRe = regexp.MustCompile(`(?is)<link\s+[^>]*>`)
-	attrRe    = regexp.MustCompile(`(?is)(rel|href)\s*=\s*["']([^"']+)["']`)
 )
 
 type ClientMetadata struct {
@@ -189,15 +183,11 @@ func redirectURIsFromJSON(body []byte) []string {
 
 func redirectURIsFromHTML(body []byte) []string {
 	var out []string
-	for _, tag := range linkTagRe.FindAll(body, -1) {
-		attrs := map[string]string{}
-		for _, match := range attrRe.FindAllSubmatch(tag, -1) {
-			attrs[strings.ToLower(string(match[1]))] = string(match[2])
-		}
-		if !relContains(attrs["rel"], "redirect_uri") || attrs["href"] == "" {
+	for _, tag := range scanLinkAndMetaTags(body) {
+		if tag.Name != "link" || !relContains(tag.Attrs["rel"], "redirect_uri") || tag.Attrs["href"] == "" {
 			continue
 		}
-		out = append(out, attrs["href"])
+		out = append(out, tag.Attrs["href"])
 	}
 	return out
 }

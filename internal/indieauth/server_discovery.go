@@ -160,8 +160,11 @@ func fetchLimited(
 
 func linksFromHTML(body []byte, base *url.URL) map[string][]string {
 	out := map[string][]string{}
-	for _, tag := range profileLinkRe.FindAll(body, -1) {
-		attrs := htmlAttributes(tag)
+	for _, tag := range scanLinkAndMetaTags(body) {
+		if tag.Name != "link" {
+			continue
+		}
+		attrs := tag.Attrs
 		href := strings.TrimSpace(attrs["href"])
 		if href == "" {
 			continue
