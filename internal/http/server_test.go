@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -1463,5 +1464,28 @@ func TestConsentApprovalIssuesOneCodeUnderConcurrentSubmits(t *testing.T) {
 	close(codes)
 	if issued := len(codes); issued != 1 {
 		t.Fatalf("one consent approval issued %d codes, want 1", issued)
+	}
+}
+
+func TestFetchErrorsDoNotRevealPortState(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.Security.AllowPrivateNetworkFetches = true
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL + "/"
+	closed.Close() // nothing listens on this port any more
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/test/start", strings.NewReader(url.Values{"me": {closedURL}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	app.Routes().ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if strings.Contains(body, "refused") || strings.Contains(body, "dial tcp") || !strings.Contains(body, "could not be reached") {
+		t.Fatalf("test client should not show the connection error: %s", body)
+	}
+
+	rec = httptest.NewRecorder()
+	app.renderSetupCheck(rec, closedURL, &url.Error{Op: "Get", URL: closedURL, Err: errors.New("dial tcp: connect: connection refused")})
+	if body := rec.Body.String(); strings.Contains(body, "refused") || !strings.Contains(body, "could not be reached") {
+		t.Fatalf("setup check should not show the connection error: %s", body)
 	}
 }

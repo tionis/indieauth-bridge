@@ -104,18 +104,18 @@ func validateMetadataFetchTarget(ctx context.Context, u *url.URL, allowPrivate b
 	}
 	host := u.Hostname()
 	if host == "" {
-		return errors.New("client metadata host is invalid")
+		return errors.New("host is invalid")
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
 		return err
 	}
 	if len(ips) == 0 {
-		return errors.New("client metadata host did not resolve")
+		return errors.New("host did not resolve")
 	}
 	for _, addr := range ips {
 		if isUnsafeMetadataIP(addr.IP) {
-			return errors.New("client metadata host resolves to a private or local address")
+			return errors.New("host resolves to a private or local address")
 		}
 	}
 	return nil

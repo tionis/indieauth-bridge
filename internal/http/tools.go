@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -196,7 +197,7 @@ func (s *Server) renderSetupCheck(w http.ResponseWriter, me string, checkErr err
 		"TestURL":  s.testURL(),
 	}
 	if checkErr != nil {
-		data["Error"] = checkErr.Error()
+		data["Error"] = s.visitorError("setup check", checkErr)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
@@ -230,6 +231,20 @@ func (s *Server) openSetupIdentity(value string) (setupIdentityState, error) {
 		return setupIdentityState{}, errors.New("setup session expired; sign in again")
 	}
 	return state, nil
+}
+
+// visitorError is err's message for a visitor. Errors from connecting to or
+// reading from another server are logged and replaced: their messages tell
+// "connection refused" from "timed out", which would let visitors scan
+// ports through the bridge.
+func (s *Server) visitorError(action string, err error) string {
+	var urlErr *url.Error
+	var netErr net.Error
+	if errors.As(err, &urlErr) || errors.As(err, &netErr) {
+		s.logger.Info(action+" fetch failed", "err", err)
+		return "the server could not be reached or did not answer"
+	}
+	return err.Error()
 }
 
 // testURL is the embedded test client's address, or "" when it is disabled.
@@ -296,7 +311,7 @@ func (s *Server) handleTestStart(w http.ResponseWriter, r *http.Request) {
 		s.allowPrivateFetches(),
 	)
 	if err != nil {
-		s.renderTestError(w, "endpoint discovery failed: "+err.Error())
+		s.renderTestError(w, "endpoint discovery failed: "+s.visitorError("test client discovery", err))
 		return
 	}
 	// The callback POSTs to the discovered token endpoint and shows the
@@ -450,7 +465,7 @@ func (s *Server) handleTestCallback(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Accept", "application/json, application/x-www-form-urlencoded")
 	resp, err := client.Do(req)
 	if err != nil {
-		s.renderTestError(w, "token request failed: "+err.Error())
+		s.renderTestError(w, "token request failed: "+s.visitorError("test client token request", err))
 		return
 	}
 	defer resp.Body.Close()
