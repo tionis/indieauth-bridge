@@ -242,8 +242,23 @@ func (s *SQLite) GetAuthRequestByBackendState(ctx context.Context, backendName, 
 }
 
 func (s *SQLite) DeleteAuthRequest(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM auth_requests WHERE id = ?`, id)
-	return err
+	return deleteOnce(s.db.ExecContext(ctx, `DELETE FROM auth_requests WHERE id = ?`, id))
+}
+
+// deleteOnce turns the result of deleting one row into ErrUsed when no row
+// was deleted, so concurrent requests can use a delete to claim a record.
+func deleteOnce(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != 1 {
+		return ErrUsed
+	}
+	return nil
 }
 
 func (s *SQLite) CreateAuthorizationCode(ctx context.Context, code string, rec AuthorizationCode) error {
@@ -385,8 +400,7 @@ func (s *SQLite) GetConsentRequest(ctx context.Context, id string, now time.Time
 }
 
 func (s *SQLite) DeleteConsentRequest(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM consent_requests WHERE id = ?`, id)
-	return err
+	return deleteOnce(s.db.ExecContext(ctx, `DELETE FROM consent_requests WHERE id = ?`, id))
 }
 
 func (s *SQLite) CreateAuditEvent(ctx context.Context, event AuditEvent) error {

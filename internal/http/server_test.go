@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1418,5 +1419,39 @@ func (b *testBrowser) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		b.cookies[cookie.Name] = cookie
+	}
+}
+
+func TestConsentApprovalIssuesOneCodeUnderConcurrentSubmits(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.Security.ConsentRequired = true
+	handler := app.Routes()
+	consentID := createConsentRequest(t, app)
+	form := url.Values{"id": {consentID}, "csrf": {"csrf-token"}, "decision": {"approve"}}.Encode()
+
+	const submits = 20
+	codes := make(chan string, submits)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range submits {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/consent", strings.NewReader(form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.AddCookie(&http.Cookie{Name: browserBindingCookie, Value: testBindingValue})
+			handler.ServeHTTP(rec, req)
+			if location, err := url.Parse(rec.Header().Get("Location")); err == nil && location.Query().Get("code") != "" {
+				codes <- location.Query().Get("code")
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(codes)
+	if issued := len(codes); issued != 1 {
+		t.Fatalf("one consent approval issued %d codes, want 1", issued)
 	}
 }

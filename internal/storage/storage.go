@@ -106,6 +106,8 @@ type Store interface {
 	Close() error
 	CreateAuthRequest(context.Context, AuthRequest) error
 	GetAuthRequestByBackendState(context.Context, string, string) (AuthRequest, error)
+	// DeleteAuthRequest and DeleteConsentRequest return ErrUsed when the
+	// request was already deleted: only one caller can claim it.
 	DeleteAuthRequest(context.Context, string) error
 	CreateAuthorizationCode(context.Context, string, AuthorizationCode) error
 	ConsumeAuthorizationCode(context.Context, string, time.Time) (AuthorizationCode, error)

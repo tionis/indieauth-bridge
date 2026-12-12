@@ -824,11 +824,12 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid or expired state", http.StatusBadRequest)
 		return
 	}
-	defer func() {
-		if err := s.store.DeleteAuthRequest(context.Background(), ar.ID); err != nil {
-			s.logger.Warn("delete auth request failed", "err", err)
-		}
-	}()
+	// Claim the request before anything else, so concurrent callbacks with
+	// the same state cannot each complete a sign-in.
+	if err := s.store.DeleteAuthRequest(r.Context(), ar.ID); err != nil {
+		http.Error(w, "invalid or expired state", http.StatusBadRequest)
+		return
+	}
 	// Check before completing the backend login so a forwarded callback link
 	// neither spends the attacker's code nor reveals whose identity it holds.
 	if !s.browserBindingMatches(r, ar.BrowserBinding) {
@@ -1099,11 +1100,12 @@ func (s *Server) handleConsentPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid consent token", http.StatusBadRequest)
 		return
 	}
-	defer func() {
-		if err := s.store.DeleteConsentRequest(context.Background(), cr.ID); err != nil {
-			s.logger.Warn("delete consent request failed", "err", err)
-		}
-	}()
+	// Claim the request, so one approval issues one code even when the form
+	// is submitted several times at once.
+	if err := s.store.DeleteConsentRequest(r.Context(), cr.ID); err != nil {
+		http.Error(w, "invalid or expired consent request", http.StatusBadRequest)
+		return
+	}
 	if r.Form.Get("decision") != "approve" {
 		s.audit(r.Context(), "consent_denied", cr.Subject, cr.Me, cr.ClientID)
 		s.redirectWithError(w, r, cr.RedirectURI, cr.ClientState, "access_denied")

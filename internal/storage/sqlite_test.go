@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -256,5 +257,33 @@ func TestAuthorizationCodeReplayRevokesIssuedTokens(t *testing.T) {
 	}
 	if _, err := store.GetAccessToken(ctx, "unrelated", now); err != nil {
 		t.Fatalf("unrelated token should stay valid: %v", err)
+	}
+}
+
+func TestRequestsCanBeClaimedOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLite(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now()
+	if err := store.CreateConsentRequest(ctx, ConsentRequest{ID: "c", CSRFToken: "x", ExpiresAt: now.Add(time.Minute), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateAuthRequest(ctx, AuthRequest{ID: "a", Backend: "b", BackendState: backends.BackendState{State: "s"}, ExpiresAt: now.Add(time.Minute), CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteConsentRequest(ctx, "c"); err != nil {
+		t.Fatalf("first consent claim: %v", err)
+	}
+	if err := store.DeleteConsentRequest(ctx, "c"); !errors.Is(err, ErrUsed) {
+		t.Fatalf("second consent claim = %v, want ErrUsed", err)
+	}
+	if err := store.DeleteAuthRequest(ctx, "a"); err != nil {
+		t.Fatalf("first auth request claim: %v", err)
+	}
+	if err := store.DeleteAuthRequest(ctx, "a"); !errors.Is(err, ErrUsed) {
+		t.Fatalf("second auth request claim = %v, want ErrUsed", err)
 	}
 }
