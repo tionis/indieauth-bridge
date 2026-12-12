@@ -29,6 +29,10 @@ func ScopeAllowed(scope string) bool {
 	return true
 }
 
+// IdentityAllowed reports whether a verified backend identity may sign in as
+// a static profile. Usernames and emails are compared with ASCII-only case
+// folding: Unicode folding would let look-alikes such as the Kelvin sign
+// (U+212A) match "k". Emails count only when the provider marks them verified.
 func IdentityAllowed(profile config.ProfileConfig, identity backends.Identity) bool {
 	for _, subject := range profile.AllowedSubjects {
 		if subject != "" && subject == identity.Subject {
@@ -39,13 +43,15 @@ func IdentityAllowed(profile config.ProfileConfig, identity backends.Identity) b
 		if username == "" {
 			continue
 		}
-		if strings.EqualFold(username, identity.Username) || strings.EqualFold(username, identity.PreferredUsername) {
+		if equalFoldASCII(username, identity.Username) || equalFoldASCII(username, identity.PreferredUsername) {
 			return true
 		}
 	}
-	for _, email := range profile.AllowedEmails {
-		if email != "" && strings.EqualFold(email, identity.Email) {
-			return true
+	if identity.EmailVerified {
+		for _, email := range profile.AllowedEmails {
+			if email != "" && equalFoldASCII(email, identity.Email) {
+				return true
+			}
 		}
 	}
 	for _, allowed := range profile.AllowedGroups {
@@ -56,6 +62,27 @@ func IdentityAllowed(profile config.ProfileConfig, identity backends.Identity) b
 		}
 	}
 	return false
+}
+
+// equalFoldASCII compares a and b case-insensitively for ASCII letters only;
+// every other byte must match exactly.
+func equalFoldASCII(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		if lowerASCII(a[i]) != lowerASCII(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
 }
 
 func ProfileObject(profile config.ProfileConfig) map[string]any {

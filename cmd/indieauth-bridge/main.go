@@ -47,6 +47,9 @@ func main() {
 	if cfg.Security.DevMode {
 		logger.Warn("dev mode is enabled; HTTP URLs and placeholder secrets may be accepted")
 	}
+	if profiles := cfg.ProfilesWithEditableSelectors(); len(profiles) > 0 {
+		logger.Warn("profiles accept allowed_usernames or allowed_emails; prefer allowed_subjects unless users cannot change these claims at the identity provider", "profiles", profiles)
+	}
 	if *checkConfig {
 		writeConfigSummary(cfg)
 		return
@@ -141,24 +144,25 @@ func writeConfigSummary(cfg config.Config) {
 	}
 	sort.Strings(backendNames)
 	summary := map[string]any{
-		"ok":                                true,
-		"listen":                            cfg.Server.Listen,
-		"issuer":                            cfg.Server.Issuer,
-		"public_url":                        cfg.Server.PublicURL,
-		"profile_count":                     len(cfg.Profiles),
-		"dynamic_profiles_enabled":          cfg.DynamicProfiles.Enabled,
-		"dynamic_profiles_backend":          cfg.DynamicProfiles.Backend,
-		"backends":                          backendNames,
-		"storage_type":                      cfg.Storage.Type,
-		"require_https":                     cfg.Security.RequireHTTPS,
-		"require_pkce":                      cfg.Security.RequirePKCE,
-		"consent_required":                  cfg.Security.ConsentRequired,
-		"client_metadata_discovery":         cfg.Security.ClientMetadataDiscoveryEnabled,
-		"rate_limit_enabled":                cfg.RateLimit.Enabled,
-		"rate_limit_requests_per_minute":    cfg.RateLimit.RequestsPerMinute,
-		"rate_limit_burst":                  cfg.RateLimit.Burst,
-		"warning_dev_mode":                  cfg.Security.DevMode,
-		"warning_placeholder_cookie_secret": cfg.Security.CookieSecret == "change-me",
+		"ok":                                  true,
+		"listen":                              cfg.Server.Listen,
+		"issuer":                              cfg.Server.Issuer,
+		"public_url":                          cfg.Server.PublicURL,
+		"profile_count":                       len(cfg.Profiles),
+		"dynamic_profiles_enabled":            cfg.DynamicProfiles.Enabled,
+		"dynamic_profiles_backend":            cfg.DynamicProfiles.Backend,
+		"backends":                            backendNames,
+		"storage_type":                        cfg.Storage.Type,
+		"require_https":                       cfg.Security.RequireHTTPS,
+		"require_pkce":                        cfg.Security.RequirePKCE,
+		"consent_required":                    cfg.Security.ConsentRequired,
+		"client_metadata_discovery":           cfg.Security.ClientMetadataDiscoveryEnabled,
+		"rate_limit_enabled":                  cfg.RateLimit.Enabled,
+		"rate_limit_requests_per_minute":      cfg.RateLimit.RequestsPerMinute,
+		"rate_limit_burst":                    cfg.RateLimit.Burst,
+		"warning_dev_mode":                    cfg.Security.DevMode,
+		"warning_placeholder_cookie_secret":   cfg.Security.CookieSecret == "change-me",
+		"warning_editable_identity_selectors": cfg.ProfilesWithEditableSelectors(),
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")

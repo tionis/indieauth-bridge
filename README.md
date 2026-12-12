@@ -117,8 +117,6 @@ profiles:
     email: "eric@example.org"
     backend: "authentik"
     allowed_subjects: ["authentik-user-sub"]
-    allowed_usernames: ["eric"]
-    allowed_emails: ["eric@example.org"]
 
 backends:
   authentik:
@@ -237,7 +235,7 @@ DNS-rebinding protections as dynamic profile discovery.
 Static profile selectors remain available for compatibility:
 
 - Use `allowed_subjects` for the strongest stable mapping.
-- Add `allowed_usernames` or `allowed_emails` only when you understand how those claims are managed in your authentik tenant.
+- Add `allowed_usernames` or `allowed_emails` only when users cannot change those claims themselves. In authentik, check that System → Settings does not let users change their username or email. Emails match only when the provider sends `email_verified: true`. Usernames and emails are compared case-insensitively for ASCII letters only. The bridge logs a warning at startup, and `check-config` lists the profiles that use these selectors.
 - Use `allowed_groups` when membership is the administrative control point.
 
 To find the stable authentik subject claim, use authentik's provider test flow or any OIDC token inspection tool to inspect an ID token for the Application. The claim named `sub` is the value to put in `profiles[].allowed_subjects`. A typical workflow is:

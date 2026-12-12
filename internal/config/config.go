@@ -349,6 +349,19 @@ func (cfg *Config) Validate() error {
 	return nil
 }
 
+// ProfilesWithEditableSelectors lists the static profiles that accept
+// allowed_usernames or allowed_emails. Those claims can often be changed by
+// the user at the identity provider, so they are weaker than subjects.
+func (cfg Config) ProfilesWithEditableSelectors() []string {
+	var out []string
+	for _, p := range cfg.Profiles {
+		if len(p.AllowedUsernames) > 0 || len(p.AllowedEmails) > 0 {
+			out = append(out, p.Me)
+		}
+	}
+	return out
+}
+
 func (cfg Config) ProfileByMe(me string) (ProfileConfig, bool) {
 	canonical, err := security.CanonicalURL(me)
 	if err != nil {
