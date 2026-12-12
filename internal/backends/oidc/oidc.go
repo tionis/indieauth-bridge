@@ -100,7 +100,11 @@ func (b *Backend) CompleteAuth(ctx context.Context, callback backends.CallbackRe
 	if err := idToken.Claims(&claims); err != nil {
 		return backends.Identity{}, err
 	}
-	if userInfo, err := b.provider.UserInfo(ctx, oauth2.StaticTokenSource(token)); err == nil {
+	// OpenID Connect Core 5.3.2: userinfo claims may be used only when the
+	// response's sub matches the ID token's; otherwise they could describe
+	// another user (for example after a token mix-up).
+	if userInfo, err := b.provider.UserInfo(ctx, oauth2.StaticTokenSource(token)); err == nil &&
+		userInfo.Subject != "" && userInfo.Subject == idToken.Subject {
 		_ = userInfo.Claims(&claims)
 	}
 	return identityFromClaims(idToken.Subject, claims), nil

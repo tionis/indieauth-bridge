@@ -20,6 +20,28 @@ import (
 )
 
 func TestOIDCBackendWithMockProvider(t *testing.T) {
+	identity := completeMockLogin(t, map[string]any{"sub": "subject-1", "name": "Eric"})
+	if identity.Subject != "subject-1" || identity.Email != "eric@example.org" || identity.Name != "Eric" {
+		t.Fatalf("unexpected identity: %+v", identity)
+	}
+}
+
+func TestOIDCBackendIgnoresUserinfoForAnotherSubject(t *testing.T) {
+	for _, userinfo := range []map[string]any{
+		{"sub": "someone-else", "name": "Mallory", "email": "mallory@example.org", "email_verified": true},
+		{"name": "Mallory", "email": "mallory@example.org"},
+	} {
+		identity := completeMockLogin(t, userinfo)
+		if identity.Subject != "subject-1" || identity.Name != "" || identity.Email != "eric@example.org" {
+			t.Fatalf("userinfo for another or no subject was used: %+v", identity)
+		}
+	}
+}
+
+// completeMockLogin runs a full login against a mock provider whose ID token
+// is for subject-1 and whose userinfo endpoint returns userinfo.
+func completeMockLogin(t *testing.T, userinfo map[string]any) backends.Identity {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -64,9 +86,7 @@ func TestOIDCBackendWithMockProvider(t *testing.T) {
 				"id_token":     idToken,
 			})
 		case "/userinfo":
-			writeTestJSON(w, map[string]any{
-				"name": "Eric",
-			})
+			writeTestJSON(w, userinfo)
 		default:
 			http.NotFound(w, r)
 		}
@@ -104,9 +124,7 @@ func TestOIDCBackendWithMockProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity.Subject != "subject-1" || identity.Email != "eric@example.org" || identity.Name != "Eric" {
-		t.Fatalf("unexpected identity: %+v", identity)
-	}
+	return identity
 }
 
 func writeTestJSON(w http.ResponseWriter, value any) {
