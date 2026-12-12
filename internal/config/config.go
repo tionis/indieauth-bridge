@@ -39,6 +39,7 @@ type Config struct {
 	RateLimit       RateLimitConfig          `yaml:"rate_limit"`
 	DynamicProfiles DynamicProfilesConfig    `yaml:"dynamic_profiles"`
 	ManagedProfiles ManagedProfilesConfig    `yaml:"managed_profiles"`
+	TestClient      TestClientConfig         `yaml:"test_client"`
 	Profiles        []ProfileConfig          `yaml:"profiles"`
 	Backends        map[string]BackendConfig `yaml:"backends"`
 	Storage         StorageConfig            `yaml:"storage"`
@@ -78,6 +79,15 @@ type DynamicProfilesConfig struct {
 	Enabled      bool   `yaml:"enabled"`
 	Backend      string `yaml:"backend"`
 	MetadataName string `yaml:"metadata_name"`
+}
+
+// TestClientConfig controls the embedded IndieAuth test client at /test.
+type TestClientConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// ExternalServers lets the test client run sign-ins against other
+	// authorization servers. The bridge then fetches and POSTs to URLs any
+	// visitor chooses and shows the responses, so it is off by default.
+	ExternalServers bool `yaml:"external_servers"`
 }
 
 type ManagedProfilesConfig struct {
@@ -138,6 +148,9 @@ func Default() Config {
 		},
 		ManagedProfiles: ManagedProfilesConfig{
 			Backend: "authentik",
+		},
+		TestClient: TestClientConfig{
+			Enabled: true,
 		},
 		Backends: map[string]BackendConfig{},
 		Storage: StorageConfig{

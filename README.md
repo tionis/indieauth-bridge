@@ -220,8 +220,8 @@ fields are not overwritten by later changes to the user's OIDC claims.
 
 ## Embedded Login Tester
 
-`https://indieauth.example.org/test` is a generic IndieAuth client for
-end-to-end testing. Enter any public profile URL and it will:
+`https://indieauth.example.org/test` is an IndieAuth client for end-to-end
+testing. Enter a profile URL and it will:
 
 1. Fetch the profile and discover modern `indieauth-metadata` or legacy
    authorization/token endpoint links.
@@ -237,6 +237,18 @@ SameSite cookie. The callback result is marked `no-store`; access tokens are
 displayed once and are not persisted by the bridge. Profile, authorization
 metadata, and token endpoint connections use the same public-address and
 DNS-rebinding protections as dynamic profile discovery.
+
+By default the tester only runs sign-ins through this bridge: profiles that
+delegate to another authorization server are refused. Testing other servers
+means the bridge sends a POST to a token endpoint any visitor picks and shows
+the response, which makes it usable as an open proxy. Enable it only where
+that is acceptable, or turn the tester off:
+
+```yaml
+test_client:
+  enabled: true           # false removes /test and the links to it
+  external_servers: false # true allows testing other authorization servers
+```
 
 Static profile selectors remain available for compatibility:
 
@@ -477,6 +489,7 @@ Primary threats and mitigations:
 - Managed profile takeover: public handles are normalized and unique, while
   ownership is keyed by immutable OIDC issuer and subject. Username changes do
   not transfer or rename an established identity URL.
+- Tester as an open proxy: the embedded client refuses other authorization servers unless `test_client.external_servers` is enabled, and can be disabled entirely.
 - Tester mix-up and request forgery: the embedded client uses cryptographically
   protected short-lived state, PKCE S256, issuer checking when advertised, and
   an HttpOnly SameSite cookie.

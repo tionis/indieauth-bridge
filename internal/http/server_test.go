@@ -565,6 +565,8 @@ func TestSetupCheckValidatesAuthenticatedProfileBinding(t *testing.T) {
 
 func TestEmbeddedIndieAuthClientFlow(t *testing.T) {
 	app := newTestServer(t)
+	// The fake authorization server is not this bridge.
+	app.cfg.TestClient.ExternalServers = true
 	var challenge string
 	var bridgeServer *httptest.Server
 	bridgeHandler := app.Routes()
@@ -665,6 +667,8 @@ func TestEmbeddedIndieAuthClientAllowsDiscoveredAuthorizationRedirect(t *testing
 
 func TestEmbeddedIndieAuthClientLegacyVerification(t *testing.T) {
 	app := newTestServer(t)
+	// The fake authorization server is not this bridge.
+	app.cfg.TestClient.ExternalServers = true
 	var bridgeServer *httptest.Server
 	bridgeHandler := app.Routes()
 	bridgeServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -986,6 +990,72 @@ func TestPrivateFetchesAreIndependentOfHTTPS(t *testing.T) {
 	app.cfg.Security.AllowPrivateNetworkFetches = true
 	if !app.allowPrivateFetches() {
 		t.Fatal("allow_private_network_fetches should allow private fetches")
+	}
+}
+
+func TestTestClientOnlyTestsThisBridgeByDefault(t *testing.T) {
+	app := newTestServer(t)
+	var profileServer *httptest.Server
+	var advertise string
+	profileServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(advertise))
+	}))
+	defer profileServer.Close()
+	app.httpClient = profileServer.Client()
+
+	start := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/test/start", strings.NewReader(url.Values{"me": {profileServer.URL + "/"}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		app.Routes().ServeHTTP(rec, req)
+		return rec
+	}
+
+	advertise = `<link rel="authorization_endpoint" href="https://other.example/auth"><link rel="token_endpoint" href="https://other.example/token">`
+	if rec := start(); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "only tests sign-ins through this bridge") {
+		t.Fatalf("external server should be refused: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	advertise = `<link rel="authorization_endpoint" href="http://bridge.example/authorize"><link rel="token_endpoint" href="http://other.example/token">`
+	if rec := start(); rec.Code != http.StatusBadRequest {
+		t.Fatalf("foreign token endpoint should be refused: status=%d", rec.Code)
+	}
+
+	advertise = `<link rel="authorization_endpoint" href="http://bridge.example/authorize"><link rel="token_endpoint" href="http://bridge.example/token">`
+	rec := start()
+	if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), "http://bridge.example/authorize?") {
+		t.Fatalf("this bridge should be testable: status=%d location=%s body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+}
+
+func TestTestClientCanBeDisabled(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.TestClient.Enabled = false
+	app.cfg.ManagedProfiles.Enabled = true
+	now := time.Now()
+	if err := app.store.CreateManagedProfile(context.Background(), storage.ManagedProfile{
+		Handle: "eric", Issuer: "http://auth.example/", Subject: "auth-sub", DisplayName: "Eric", Accent: "teal", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/test"},
+		{http.MethodPost, "/test/start"},
+		{http.MethodGet, "/test/callback"},
+	} {
+		rec := httptest.NewRecorder()
+		app.Routes().ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s: status = %d", tc.method, tc.path, rec.Code)
+		}
+	}
+	for _, path := range []string{"/", "/@eric"} {
+		rec := httptest.NewRecorder()
+		app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "/test") {
+			t.Fatalf("%s should not link to the disabled test client: status=%d", path, rec.Code)
+		}
 	}
 }
 

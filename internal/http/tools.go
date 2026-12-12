@@ -71,7 +71,7 @@ var setupCheckTemplate = template.Must(template.New("setup-check").Parse(`<!doct
       <p><code>{{.Me}}</code> could not be validated.</p>
       <p>{{.Error}}</p>
       {{end}}
-      <p><a href="{{.SetupURL}}">Return to setup</a> · <a href="{{.TestURL}}">Test an IndieAuth login</a></p>
+      <p><a href="{{.SetupURL}}">Return to setup</a>{{if .TestURL}} · <a href="{{.TestURL}}">Test an IndieAuth login</a>{{end}}</p>
     </div>
   </main>
 </body>
@@ -193,7 +193,7 @@ func (s *Server) renderSetupCheck(w http.ResponseWriter, me string, checkErr err
 		"Valid":    checkErr == nil,
 		"Me":       me,
 		"SetupURL": s.cfg.Server.PublicURL + "/setup",
-		"TestURL":  s.cfg.Server.PublicURL + "/test",
+		"TestURL":  s.testURL(),
 	}
 	if checkErr != nil {
 		data["Error"] = checkErr.Error()
@@ -232,7 +232,31 @@ func (s *Server) openSetupIdentity(value string) (setupIdentityState, error) {
 	return state, nil
 }
 
+// testURL is the embedded test client's address, or "" when it is disabled.
+func (s *Server) testURL() string {
+	if !s.cfg.TestClient.Enabled {
+		return ""
+	}
+	return s.cfg.Server.PublicURL + "/test"
+}
+
+// usesThisBridge reports whether discovery found this bridge's own
+// authorization and token endpoints.
+func (s *Server) usesThisBridge(discovered indieauth.AuthorizationServer) bool {
+	if discovered.AuthorizationEndpoint != s.cfg.Server.PublicURL+"/authorize" {
+		return false
+	}
+	if discovered.TokenEndpoint != "" && discovered.TokenEndpoint != s.cfg.Server.PublicURL+"/token" {
+		return false
+	}
+	return discovered.Issuer == "" || strings.TrimRight(discovered.Issuer, "/") == s.cfg.Server.Issuer
+}
+
 func (s *Server) handleTestClient(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.TestClient.Enabled {
+		http.NotFound(w, r)
+		return
+	}
 	data := map[string]any{
 		"RedirectURI": s.cfg.Server.PublicURL + "/test/callback",
 		"StartURL":    s.cfg.Server.PublicURL + "/test/start",
@@ -252,6 +276,10 @@ func (s *Server) handleTestClient(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTestStart(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.TestClient.Enabled {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
@@ -269,6 +297,13 @@ func (s *Server) handleTestStart(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		s.renderTestError(w, "endpoint discovery failed: "+err.Error())
+		return
+	}
+	// The callback POSTs to the discovered token endpoint and shows the
+	// response. Limited to this bridge, that cannot be used to send requests
+	// to arbitrary servers.
+	if !s.cfg.TestClient.ExternalServers && !s.usesThisBridge(discovered) {
+		s.renderTestError(w, "this profile signs in with another authorization server; this test client only tests sign-ins through this bridge")
 		return
 	}
 	state, err := security.RandomToken()
@@ -332,6 +367,10 @@ func (s *Server) handleTestStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTestCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.TestClient.Enabled {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	cookie, err := r.Cookie(testClientCookieName)

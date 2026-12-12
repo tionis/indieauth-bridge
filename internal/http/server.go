@@ -198,7 +198,7 @@ var landingTemplate = template.Must(template.New("landing").Parse(`<!doctype htm
       <div class="actions">
         {{if .SetupURL}}<a class="button" href="{{.SetupURL}}">Create a hosted profile</a>{{end}}
         {{if .SetupURL}}<a class="button secondary" href="{{.SetupURL}}">Connect your website</a>{{end}}
-        <a class="button secondary" href="{{.TestURL}}">Test a login</a>
+        {{if .TestURL}}<a class="button secondary" href="{{.TestURL}}">Test a login</a>{{end}}
       </div>
       <a class="service-state" href="{{.HealthPageURL}}">Service is responding</a>
     </header>
@@ -298,7 +298,7 @@ var setupTemplate = template.Must(template.New("setup").Parse(`<!doctype html>
       <p>Use this URL whenever an IndieAuth application asks for your website or profile:</p>
       <a class="profile-url" href="{{.ManagedProfileURL}}">{{.ManagedProfileURL}}</a>
       <p>It remains bound to your account even if your Authentik username later changes.</p>
-      <p><a href="{{.TestURL}}?me={{.ManagedProfileURL}}">Test this profile now</a></p>
+      {{if .TestURL}}<p><a href="{{.TestURL}}?me={{.ManagedProfileURL}}">Test this profile now</a></p>{{end}}
     </section>
     <h2>Customize your hosted profile</h2>
     <p>Your handle and sign-in URL stay fixed. These presentation details can be changed whenever you sign in here.</p>
@@ -353,7 +353,7 @@ var setupTemplate = template.Must(template.New("setup").Parse(`<!doctype html>
     </form>
 
     <h2>4. Exercise the complete login</h2>
-    <p>Use the <a href="{{.TestURL}}">embedded IndieAuth tester</a> to run a real PKCE login and inspect the authorization and token responses.</p>
+    {{if .TestURL}}<p>Use the <a href="{{.TestURL}}">embedded IndieAuth tester</a> to run a real PKCE login and inspect the authorization and token responses.</p>{{else}}<p>Sign in to an IndieAuth application with the profile URL to confirm the setup.</p>{{end}}
     {{end}}
     <p><a href="{{.HomeURL}}">Return to the bridge</a></p>
   </main>
@@ -532,7 +532,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"TokenURL":      s.cfg.Server.PublicURL + "/token",
 		"MetadataURL":   s.cfg.Server.PublicURL + "/.well-known/oauth-authorization-server",
 		"HealthPageURL": s.cfg.Server.PublicURL + "/health",
-		"TestURL":       s.cfg.Server.PublicURL + "/test",
+		"TestURL":       s.testURL(),
 		"SetupURL": func() string {
 			if s.cfg.DynamicProfiles.Enabled || s.cfg.ManagedProfiles.Enabled {
 				return s.cfg.Server.PublicURL + "/setup"
@@ -957,7 +957,7 @@ func (s *Server) renderSetupIdentity(ctx context.Context, w http.ResponseWriter,
 		"ExternalProfiles":    s.cfg.DynamicProfiles.Enabled,
 		"CheckAction":         s.cfg.Server.PublicURL + "/setup/check",
 		"ProfileUpdateAction": s.cfg.Server.PublicURL + "/setup/profile",
-		"TestURL":             s.cfg.Server.PublicURL + "/test",
+		"TestURL":             s.testURL(),
 		"HomeURL":             s.cfg.Server.PublicURL + "/",
 	}); err != nil {
 		s.logger.Error("setup page render failed", "err", err)

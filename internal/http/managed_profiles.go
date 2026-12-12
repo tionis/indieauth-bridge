@@ -95,7 +95,7 @@ var managedProfileTemplate = template.Must(template.New("managed-profile").Parse
         {{if .WebsiteURL}}<a href="{{.WebsiteURL}}" rel="me">Personal website</a>{{end}}
       </div>
       <div class="actions">
-        <a class="button" href="{{.TestURL}}">Test this login</a>
+        {{if .TestURL}}<a class="button" href="{{.TestURL}}">Test this login</a>{{end}}
         <a class="button secondary" href="{{.SetupURL}}">Edit profile</a>
       </div>
     </div>
@@ -371,8 +371,13 @@ func (s *Server) handleManagedProfile(w http.ResponseWriter, r *http.Request) {
 		"MetadataURL":      s.cfg.Server.PublicURL + "/.well-known/oauth-authorization-server",
 		"AuthorizationURL": s.cfg.Server.PublicURL + "/authorize",
 		"TokenURL":         s.cfg.Server.PublicURL + "/token",
-		"TestURL":          s.cfg.Server.PublicURL + "/test?me=" + url.QueryEscape(me),
-		"SetupURL":         s.cfg.Server.PublicURL + "/setup",
+		"TestURL": func() string {
+			if s.testURL() == "" {
+				return ""
+			}
+			return s.testURL() + "?me=" + url.QueryEscape(me)
+		}(),
+		"SetupURL": s.cfg.Server.PublicURL + "/setup",
 	}); err != nil {
 		s.logger.Error("managed profile render failed", "err", err)
 	}
