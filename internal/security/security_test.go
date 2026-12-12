@@ -76,3 +76,28 @@ func TestValidateRedirectURI(t *testing.T) {
 		t.Fatalf("http rejected in dev mode: %v", err)
 	}
 }
+
+func TestValidateProfileURL(t *testing.T) {
+	for _, raw := range []string{"https://eric.example/", "https://eric.example/~eric/", "https://eric.example/?u=1"} {
+		if _, err := ValidateProfileURL(raw, false, false); err != nil {
+			t.Errorf("%s rejected: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		"https://eric.example/#me",
+		"https://eric.example/~bob/../~eric/",
+		"https://eric.example/./",
+		"https://eric.example/~bob/%2E%2E/~eric/",
+		"https://eric.example:8443/",
+		"https://192.0.2.1/",
+		"https://[2001:db8::1]/",
+		"https://user@eric.example/",
+	} {
+		if _, err := ValidateProfileURL(raw, false, false); err == nil {
+			t.Errorf("%s accepted", raw)
+		}
+	}
+	if _, err := ValidateProfileURL("https://127.0.0.1:8080/", false, true); err != nil {
+		t.Errorf("port and IP should be allowed when requested: %v", err)
+	}
+}

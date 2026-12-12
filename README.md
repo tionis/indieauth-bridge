@@ -531,6 +531,7 @@ Operational responsibilities:
 ## Troubleshooting
 
 - `invalid redirect_uri`: ensure the IndieAuth client's `redirect_uri` has the same origin as `client_id` or is declared in client metadata.
+- `invalid me URL`: profile URLs follow the IndieAuth rules: `https` (or `http` where allowed), a domain name rather than an IP address, no port, no `.` or `..` path segments, no fragment, no user name or password. Dev mode allows ports and IP addresses for local testing. A profile page may redirect only within its own path (for example `/~eric` to `/~eric/`).
 - `unknown me URL`: dynamic profiles are disabled and the submitted `me` URL
   does not canonicalize to one of the configured `profiles[].me` values.
 - `profile identity metadata could not be verified`: the page is unavailable,

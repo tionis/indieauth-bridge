@@ -105,3 +105,38 @@ func TestPageDelegatesToBridgeOnlyFromHead(t *testing.T) {
 		t.Fatal("commented-out delegation link accepted")
 	}
 }
+
+func TestRedirectStaysWithinPath(t *testing.T) {
+	for _, tc := range []struct {
+		original, target string
+		want             bool
+	}{
+		{"/~eric", "/~eric/", true},
+		{"/~eric/", "/~eric", true},
+		{"/~eric/", "/~eric/index.html", true},
+		{"/", "/home", true},
+		{"/~eric", "/~mallory/", false},
+		{"/~eric", "/~ericx", false},
+		{"/~eric/", "/", false},
+	} {
+		if got := redirectStaysWithinPath(tc.original, tc.target); got != tc.want {
+			t.Errorf("%s -> %s: got %v, want %v", tc.original, tc.target, got, tc.want)
+		}
+	}
+}
+
+func TestDiscoverProfileIdentityRefusesRedirectToAnotherPath(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/~eric" {
+			http.Redirect(w, r, "/~mallory/", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<head><link rel="authorization_endpoint" href="http://bridge.example/authorize"><meta name="indieauth-identity" content="http://auth.example/ mallory"></head>`))
+	}))
+	defer server.Close()
+	_, err := DiscoverProfileIdentity(context.Background(), server.Client(), server.URL+"/~eric", true, true, "indieauth-identity", "http://bridge.example", "http://auth.example/")
+	if err == nil {
+		t.Fatal("redirect to another user's page should not bind the original URL")
+	}
+}

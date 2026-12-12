@@ -326,7 +326,11 @@ func (cfg *Config) Validate() error {
 	seenProfiles := map[string]bool{}
 	for i := range cfg.Profiles {
 		p := &cfg.Profiles[i]
-		me, err := security.CanonicalURL(p.Me)
+		meURL, err := security.ValidateProfileURL(p.Me, cfg.Security.DevMode || !cfg.Security.RequireHTTPS, cfg.Security.DevMode || sameOriginAs(p.Me, cfg.Server.PublicURL))
+		if err != nil {
+			return fmt.Errorf("profiles[%d].me: %w", i, err)
+		}
+		me, err := security.CanonicalURL(meURL.String())
 		if err != nil {
 			return fmt.Errorf("profiles[%d].me: %w", i, err)
 		}
@@ -434,6 +438,12 @@ func (cfg Config) ProfilesWithEditableSelectors() []string {
 		}
 	}
 	return out
+}
+
+func sameOriginAs(a, b string) bool {
+	au, aerr := url.Parse(a)
+	bu, berr := url.Parse(b)
+	return aerr == nil && berr == nil && security.SameOrigin(au, bu)
 }
 
 func validManagedHandle(handle string) bool {

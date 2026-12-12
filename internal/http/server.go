@@ -525,6 +525,18 @@ func (s *Server) allowHTTPURLs() bool {
 	return s.cfg.Security.DevMode || !s.cfg.Security.RequireHTTPS
 }
 
+// allowPortAndIPProfile relaxes the profile URL rules that forbid ports and
+// IP hosts in dev mode, where test servers listen on 127.0.0.1:port, and for
+// this bridge's own hosted profiles, whose origin is public_url.
+func (s *Server) allowPortAndIPProfile(me string) bool {
+	if s.cfg.Security.DevMode {
+		return true
+	}
+	u, err := url.Parse(me)
+	public, perr := url.Parse(s.cfg.Server.PublicURL)
+	return err == nil && perr == nil && security.SameOrigin(u, public)
+}
+
 // allowPrivateFetches reports whether the bridge may fetch from private,
 // loopback or other non-public addresses. This is separate from
 // allowHTTPURLs: turning off require_https must not also open the internal
@@ -653,9 +665,9 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowHTTP := s.cfg.Security.DevMode || !s.cfg.Security.RequireHTTPS
-	meURL, err := security.ValidateHTTPSURL(q.Get("me"), allowHTTP)
+	meURL, err := security.ValidateProfileURL(q.Get("me"), allowHTTP, s.allowPortAndIPProfile(q.Get("me")))
 	if err != nil {
-		http.Error(w, "invalid me URL", http.StatusBadRequest)
+		http.Error(w, "invalid me URL: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 	me, err := security.CanonicalURL(meURL.String())

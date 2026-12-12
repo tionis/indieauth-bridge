@@ -46,6 +46,17 @@ func DiscoverProfileIdentity(
 	if err != nil {
 		return ProfileIdentityBinding{}, err
 	}
+	// The identity found is bound to the original URL, so a redirect may only
+	// move within that URL's own path (for example /~eric to /~eric/). On a
+	// shared host, /~eric redirecting to /~mallory must not bind /~eric to
+	// Mallory's identity.
+	sameOriginGuard := httpClient.CheckRedirect
+	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !redirectStaysWithinPath(profileURL.Path, req.URL.Path) {
+			return errors.New("profile redirects must stay within the profile URL's path")
+		}
+		return sameOriginGuard(req, via)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, profileURL.String(), nil)
@@ -86,6 +97,16 @@ func DiscoverProfileIdentity(
 		return ProfileIdentityBinding{}, err
 	}
 	return ProfileIdentityBinding{Me: canonicalMe, Issuer: issuer, Subject: subject}, nil
+}
+
+// redirectStaysWithinPath reports whether target is original itself, below
+// it, or original with a trailing slash added or removed.
+func redirectStaysWithinPath(original, target string) bool {
+	trimmed := strings.TrimSuffix(original, "/")
+	return target == original ||
+		target == trimmed ||
+		target == trimmed+"/" ||
+		strings.HasPrefix(target, trimmed+"/")
 }
 
 // SafeHTTPClient returns a copy of base that can only connect to the validated
