@@ -60,6 +60,27 @@ func TestIdentityAllowedRejectsUnicodeFoldingLookalikes(t *testing.T) {
 	}
 }
 
+func TestProfileJSONForScope(t *testing.T) {
+	full := []byte(`{"url":"https://eric.example/","name":"Eric","email":"eric@example.org"}`)
+	for _, tc := range []struct {
+		scope string
+		want  string
+	}{
+		{scope: "", want: ""},
+		{scope: "email", want: ""},
+		{scope: "profile", want: `{"name":"Eric","url":"https://eric.example/"}`},
+		{scope: "profile email", want: `{"email":"eric@example.org","name":"Eric","url":"https://eric.example/"}`},
+	} {
+		got, err := ProfileJSONForScope(full, tc.scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Fatalf("scope %q: got %s, want %s", tc.scope, got, tc.want)
+		}
+	}
+}
+
 func TestScopeAllowed(t *testing.T) {
 	if !ScopeAllowed("") || !ScopeAllowed("profile email") {
 		t.Fatal("expected supported scopes")

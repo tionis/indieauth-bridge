@@ -946,6 +946,12 @@ func (s *Server) issueCodeAndRedirect(w http.ResponseWriter, r *http.Request, re
 	if err != nil {
 		return err
 	}
+	// Filter once here: the token, profile and introspection responses all
+	// read the profile stored with the code.
+	profileJSON, err := indieauth.ProfileJSONForScope(req.ProfileJSON, req.Scope)
+	if err != nil {
+		return err
+	}
 	now := s.now()
 	if err := s.store.CreateAuthorizationCode(r.Context(), code, storage.AuthorizationCode{
 		Me:                  req.Me,
@@ -954,7 +960,7 @@ func (s *Server) issueCodeAndRedirect(w http.ResponseWriter, r *http.Request, re
 		Scope:               req.Scope,
 		CodeChallenge:       req.CodeChallenge,
 		CodeChallengeMethod: req.CodeChallengeMethod,
-		ProfileJSON:         req.ProfileJSON,
+		ProfileJSON:         profileJSON,
 		ExpiresAt:           now.Add(s.cfg.Security.CodeTTL.Duration),
 		CreatedAt:           now,
 	}); err != nil {

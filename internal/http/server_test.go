@@ -903,6 +903,65 @@ func TestConsentInvalidCSRFDoesNotConsumeRequest(t *testing.T) {
 	}
 }
 
+func TestProfileReleaseFollowsGrantedScope(t *testing.T) {
+	verifier := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~"
+	for _, tc := range []struct {
+		scope     string
+		wantName  bool
+		wantEmail bool
+	}{
+		{scope: "", wantName: false, wantEmail: false},
+		{scope: "profile", wantName: true, wantEmail: false},
+		{scope: "profile email", wantName: true, wantEmail: true},
+	} {
+		t.Run("scope="+tc.scope, func(t *testing.T) {
+			app := newTestServer(t)
+			handler := newTestBrowser(app.Routes())
+			authURL := "/authorize?response_type=code&me=https%3A%2F%2Feric.example%2F&client_id=http%3A%2F%2Fclient.example%2Fapp&redirect_uri=http%3A%2F%2Fclient.example%2Fcallback&state=s&scope=" + url.QueryEscape(tc.scope) + "&code_challenge=" + url.QueryEscape(pkceChallenge(verifier)) + "&code_challenge_method=S256"
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, authURL, nil))
+			rec = httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/auth/callback?state=oidc-state&code=oidc-code", nil))
+			callback, err := url.Parse(rec.Header().Get("Location"))
+			if err != nil || callback.Query().Get("code") == "" {
+				t.Fatalf("callback did not issue a code: status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			form := url.Values{
+				"grant_type":    {"authorization_code"},
+				"code":          {callback.Query().Get("code")},
+				"client_id":     {"http://client.example/app"},
+				"redirect_uri":  {"http://client.example/callback"},
+				"code_verifier": {verifier},
+			}
+			rec = httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/token", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			handler.ServeHTTP(rec, req)
+			var token map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &token); err != nil || token["access_token"] == nil {
+				t.Fatalf("token response: status=%d body=%s", rec.Code, rec.Body.String())
+			}
+			rec = httptest.NewRecorder()
+			req = httptest.NewRequest(http.MethodPost, "/introspect", strings.NewReader(url.Values{"token": {token["access_token"].(string)}}.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			handler.ServeHTTP(rec, req)
+			var introspection map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &introspection); err != nil {
+				t.Fatal(err)
+			}
+			for name, body := range map[string]map[string]any{"token": token, "introspection": introspection} {
+				profile, _ := body["profile"].(map[string]any)
+				if hasName := profile["name"] != nil; hasName != tc.wantName {
+					t.Fatalf("%s: name released = %v, want %v: %#v", name, hasName, tc.wantName, body)
+				}
+				if hasEmail := profile["email"] != nil; hasEmail != tc.wantEmail {
+					t.Fatalf("%s: email released = %v, want %v: %#v", name, hasEmail, tc.wantEmail, body)
+				}
+			}
+		})
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

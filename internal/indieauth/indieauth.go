@@ -112,3 +112,25 @@ func DynamicProfileJSON(me string, identity backends.Identity) ([]byte, error) {
 	}
 	return ProfileJSON(profile)
 }
+
+// ProfileJSONForScope reduces stored profile JSON to what the granted scope
+// allows, following IndieAuth: the profile object is released only with the
+// "profile" scope, and its email only when "email" is granted as well.
+// It returns nil when no profile may be released.
+func ProfileJSONForScope(profileJSON []byte, scope string) ([]byte, error) {
+	granted := map[string]bool{}
+	for _, item := range strings.Fields(scope) {
+		granted[item] = true
+	}
+	if len(profileJSON) == 0 || !granted["profile"] {
+		return nil, nil
+	}
+	var profile map[string]any
+	if err := json.Unmarshal(profileJSON, &profile); err != nil {
+		return nil, err
+	}
+	if !granted["email"] {
+		delete(profile, "email")
+	}
+	return json.Marshal(profile)
+}
