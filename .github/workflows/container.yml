@@ -43,7 +43,7 @@ jobs:
 
       - name: Build image
         id: build
-        uses: redhat-actions/buildah-build@b82756135cab4976829e15d36e832f2e65442f63 # v2.6.2
+        uses: redhat-actions/buildah-build@9dc2ade9b5db229966b5025ae266311e12f349c4 # v2
         with:
           image: ${{ steps.image.outputs.name }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -55,7 +55,7 @@ jobs:
             org.opencontainers.image.description=Self-hostable IndieAuth-to-OIDC bridge with authentik support
 
       - name: Login to GHCR
-        uses: redhat-actions/podman-login@4c93cb1ea36b10156ea541570dc69bc04dffe10e # v1.1.2
+        uses: redhat-actions/podman-login@4934294ad0449894bcd1e9f191899d7292469603 # v1.7
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -63,14 +63,14 @@ jobs:
 
       - name: Push image
         id: push
-        uses: redhat-actions/push-to-registry@9986a6552bc4571882a4a67e016b17361412b4df # v2.7.1
+        uses: redhat-actions/push-to-registry@5860fc963bf8f2b3221773a023141612f010c469 # v2
         with:
           image: ${{ steps.build.outputs.image }}
           tags: ${{ steps.build.outputs.tags }}
           registry: ghcr.io
 
       - name: Generate SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           image: ${{ steps.push.outputs.registry-path }}
           format: spdx-json
