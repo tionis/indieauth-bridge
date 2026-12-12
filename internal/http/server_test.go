@@ -1059,6 +1059,24 @@ func TestTestClientCanBeDisabled(t *testing.T) {
 	}
 }
 
+func TestFramingAndTransportSecurityHeaders(t *testing.T) {
+	app := newTestServer(t)
+	rec := httptest.NewRecorder()
+	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("missing X-Frame-Options: %v", rec.Header())
+	}
+	if rec.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatal("HSTS must not be sent for an http public URL")
+	}
+	app.cfg.Server.PublicURL = "https://bridge.example"
+	rec = httptest.NewRecorder()
+	app.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if hsts := rec.Header().Get("Strict-Transport-Security"); hsts != "max-age=31536000" {
+		t.Fatalf("unexpected HSTS header %q", hsts)
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

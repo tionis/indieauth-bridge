@@ -502,11 +502,19 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 }
 
 func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	https := s.publicURLIsHTTPS()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		// For browsers that ignore CSP frame-ancestors.
+		w.Header().Set("X-Frame-Options", "DENY")
+		if https {
+			// No includeSubDomains: other sites under the same domain are
+			// not the bridge's to commit to HTTPS.
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
