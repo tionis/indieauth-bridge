@@ -35,6 +35,7 @@ func DiscoverAuthorizationServer(
 	httpClient *http.Client,
 	me string,
 	allowHTTP bool,
+	allowPrivate bool,
 ) (AuthorizationServer, error) {
 	profileURL, err := security.ValidateHTTPSURL(me, allowHTTP)
 	if err != nil {
@@ -44,7 +45,7 @@ func DiscoverAuthorizationServer(
 	if profileURL.Path == "" {
 		profileURL.Path = "/"
 	}
-	client, err := SafeHTTPClient(ctx, httpClient, profileURL, allowHTTP, true)
+	client, err := SafeHTTPClient(ctx, httpClient, profileURL, allowPrivate, true)
 	if err != nil {
 		return AuthorizationServer{}, err
 	}
@@ -64,7 +65,7 @@ func DiscoverAuthorizationServer(
 		if err != nil {
 			return AuthorizationServer{}, errors.New("invalid IndieAuth metadata endpoint")
 		}
-		metadataClient, err := SafeHTTPClient(ctx, httpClient, metadataURL, allowHTTP, true)
+		metadataClient, err := SafeHTTPClient(ctx, httpClient, metadataURL, allowPrivate, true)
 		if err != nil {
 			return AuthorizationServer{}, err
 		}
@@ -96,11 +97,11 @@ func DiscoverAuthorizationServer(
 		}
 		server.Issuer = issuer.String()
 	}
-	if err := validateDiscoveredEndpoint(ctx, server.AuthorizationEndpoint, allowHTTP); err != nil {
+	if err := validateDiscoveredEndpoint(ctx, server.AuthorizationEndpoint, allowHTTP, allowPrivate); err != nil {
 		return AuthorizationServer{}, errors.New("invalid authorization endpoint")
 	}
 	if server.TokenEndpoint != "" {
-		if err := validateDiscoveredEndpoint(ctx, server.TokenEndpoint, allowHTTP); err != nil {
+		if err := validateDiscoveredEndpoint(ctx, server.TokenEndpoint, allowHTTP, allowPrivate); err != nil {
 			return AuthorizationServer{}, errors.New("invalid token endpoint")
 		}
 	} else {
@@ -114,7 +115,7 @@ func DiscoverAuthorizationServer(
 	return server, nil
 }
 
-func validateDiscoveredEndpoint(ctx context.Context, raw string, allowHTTP bool) error {
+func validateDiscoveredEndpoint(ctx context.Context, raw string, allowHTTP, allowPrivate bool) error {
 	u, err := security.ValidateHTTPSURL(raw, allowHTTP)
 	if err != nil {
 		return err
@@ -122,7 +123,7 @@ func validateDiscoveredEndpoint(ctx context.Context, raw string, allowHTTP bool)
 	if u.Fragment != "" {
 		return errors.New("endpoint must not contain a fragment")
 	}
-	return validateMetadataFetchTarget(ctx, u, allowHTTP)
+	return validateMetadataFetchTarget(ctx, u, allowPrivate)
 }
 
 func fetchLimited(

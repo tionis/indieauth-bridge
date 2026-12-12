@@ -35,6 +35,7 @@ func TestDiscoverProfileIdentity(t *testing.T) {
 		server.Client(),
 		server.URL,
 		true,
+		true,
 		"indieauth-identity",
 		"http://bridge.example",
 		"http://auth.example/",
@@ -54,5 +55,17 @@ func TestIdentityMetadataRejectsMultipleBindings(t *testing.T) {
 `)
 	if _, _, err := identityMetadataFromHTML(body, "indieauth-identity", false); err == nil {
 		t.Fatal("expected multiple identity bindings to be rejected")
+	}
+}
+
+func TestDiscoverProfileIdentityBlocksPrivateAddressWithHTTPAllowed(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<link rel="authorization_endpoint" href="http://bridge.example/authorize"><meta name="indieauth-identity" content="http://auth.example/ sub">`))
+	}))
+	defer server.Close()
+	_, err := DiscoverProfileIdentity(context.Background(), server.Client(), server.URL+"/", true, false, "indieauth-identity", "http://bridge.example", "http://auth.example/")
+	if err == nil {
+		t.Fatal("profile on a loopback address should be refused when only http is allowed")
 	}
 }

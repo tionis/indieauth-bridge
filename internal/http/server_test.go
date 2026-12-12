@@ -976,6 +976,19 @@ func TestOversizedRequestBodiesAreRejected(t *testing.T) {
 	}
 }
 
+func TestPrivateFetchesAreIndependentOfHTTPS(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.Security.DevMode = false
+	app.cfg.Security.RequireHTTPS = false
+	if !app.allowHTTPURLs() || app.allowPrivateFetches() {
+		t.Fatal("require_https: false must allow http URLs without allowing private fetches")
+	}
+	app.cfg.Security.AllowPrivateNetworkFetches = true
+	if !app.allowPrivateFetches() {
+		t.Fatal("allow_private_network_fetches should allow private fetches")
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -13,6 +13,8 @@ security:
   require_pkce: true
   consent_required: true
   client_metadata_discovery_enabled: true
+  # Fetch profiles and client metadata on private/local addresses (homelab).
+  allow_private_network_fetches: false
   dev_mode: false
 
 rate_limit:

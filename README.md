@@ -100,6 +100,8 @@ security:
   require_pkce: true
   consent_required: true
   client_metadata_discovery_enabled: true
+  # Fetch profiles and client metadata on private/local addresses (homelab).
+  allow_private_network_fetches: false
   dev_mode: false
 
 rate_limit:
@@ -460,7 +462,8 @@ Most OIDC providers should reuse `internal/backends/oidc`. Provider-specific pac
 Primary threats and mitigations:
 
 - Open redirect: redirect URIs are absolute, fragment-free, HTTPS by default, and same-origin with `client_id`.
-- Cross-origin client redirects: when enabled, client metadata discovery fetches `client_id` and accepts only declared `redirect_uris` or `rel=redirect_uri` links. In production mode it refuses metadata URLs that resolve to loopback, private, link-local, multicast, or unspecified IP addresses.
+- Cross-origin client redirects: when enabled, client metadata discovery fetches `client_id` and accepts only declared `redirect_uris` or `rel=redirect_uri` links. It refuses metadata URLs that resolve to non-public addresses (see below).
+- Requests to user-supplied URLs (profile pages, client metadata, discovered endpoints, the test client's token exchange) never reach loopback, private, link-local, carrier-grade NAT, multicast or reserved addresses, nor NAT64, 6to4 or Teredo addresses that could translate to them. Every address is checked again when the connection opens, so a DNS answer that changes after validation is refused too. This holds even with `require_https: false`; only `dev_mode` or `security.allow_private_network_fetches: true` lifts it.
 - Code interception: PKCE S256 is required by default, codes expire quickly, and codes are one-use.
 - OIDC replay or mix-up: backend state and nonce are stored server-side and checked on callback; ID tokens are verified for issuer, audience, expiry, signature, and nonce by `go-oidc`.
 - Token database disclosure: authorization codes and access tokens are stored as SHA-256 hashes.
@@ -503,4 +506,4 @@ Operational responsibilities:
 - `this sign-in was started in a different browser or has expired`: the callback arrived without the browser binding cookie set when the sign-in started. Start again in one browser, and check that the backend `redirect_uri` is on the same origin as `server.public_url` and that cookies are not blocked for the bridge.
 - Consent page expired: restart the IndieAuth login flow; consent requests share the short authorization-code TTL.
 - indieauth.com login compatibility: indieauth.com uses an older Web Sign-In flow without PKCE. Empty-scope sign-in requests are accepted for profile verification, while token exchange still requires PKCE when `security.require_pkce` is true.
-- Client metadata fetch rejected: the `client_id` host may resolve to a private or local address; this is blocked outside dev mode to reduce SSRF risk.
+- Client metadata or profile fetch rejected: the host may resolve to a private or local address. This is blocked unless `dev_mode` or `security.allow_private_network_fetches` is enabled, to keep visitors from making the bridge reach internal services (SSRF).

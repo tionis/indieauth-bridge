@@ -37,6 +37,7 @@ func DiscoverProfileIdentity(
 	httpClient *http.Client,
 	me string,
 	allowHTTP bool,
+	allowPrivate bool,
 	metadataName string,
 	bridgePublicURL string,
 	expectedIssuer string,
@@ -49,7 +50,7 @@ func DiscoverProfileIdentity(
 	if profileURL.Path == "" {
 		profileURL.Path = "/"
 	}
-	httpClient, err = SafeHTTPClient(ctx, httpClient, profileURL, allowHTTP, true)
+	httpClient, err = SafeHTTPClient(ctx, httpClient, profileURL, allowPrivate, true)
 	if err != nil {
 		return ProfileIdentityBinding{}, err
 	}

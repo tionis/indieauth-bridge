@@ -60,7 +60,11 @@ type SecurityConfig struct {
 	RequirePKCE                    bool     `yaml:"require_pkce"`
 	ConsentRequired                bool     `yaml:"consent_required"`
 	ClientMetadataDiscoveryEnabled bool     `yaml:"client_metadata_discovery_enabled"`
-	DevMode                        bool     `yaml:"dev_mode"`
+	// AllowPrivateNetworkFetches lets the bridge fetch profiles, client
+	// metadata and endpoints on private or local addresses. Off by default;
+	// dev_mode implies it.
+	AllowPrivateNetworkFetches bool `yaml:"allow_private_network_fetches"`
+	DevMode                    bool `yaml:"dev_mode"`
 }
 
 type RateLimitConfig struct {

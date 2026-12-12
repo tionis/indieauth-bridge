@@ -175,7 +175,8 @@ func (s *Server) handleSetupCheck(w http.ResponseWriter, r *http.Request) {
 			r.Context(),
 			s.httpClient,
 			me,
-			s.cfg.Security.DevMode || !s.cfg.Security.RequireHTTPS,
+			s.allowHTTPURLs(),
+			s.allowPrivateFetches(),
 			s.cfg.DynamicProfiles.MetadataName,
 			s.cfg.Server.PublicURL,
 			backend.Issuer,
@@ -264,6 +265,7 @@ func (s *Server) handleTestStart(w http.ResponseWriter, r *http.Request) {
 		s.httpClient,
 		strings.TrimSpace(r.Form.Get("me")),
 		allowHTTP,
+		s.allowPrivateFetches(),
 	)
 	if err != nil {
 		s.renderTestError(w, "endpoint discovery failed: "+err.Error())
@@ -382,7 +384,7 @@ func (s *Server) handleTestCallback(w http.ResponseWriter, r *http.Request) {
 		r.Context(),
 		s.httpClient,
 		tokenURL,
-		s.cfg.Security.DevMode || !s.cfg.Security.RequireHTTPS,
+		s.allowPrivateFetches(),
 		false,
 	)
 	if err != nil {

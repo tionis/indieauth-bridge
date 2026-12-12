@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -16,12 +17,8 @@ import (
 )
 
 var (
-	linkTagRe       = regexp.MustCompile(`(?is)<link\s+[^>]*>`)
-	attrRe          = regexp.MustCompile(`(?is)(rel|href)\s*=\s*["']([^"']+)["']`)
-	carrierGradeNAT = func() *net.IPNet {
-		_, network, _ := net.ParseCIDR("100.64.0.0/10")
-		return network
-	}()
+	linkTagRe = regexp.MustCompile(`(?is)<link\s+[^>]*>`)
+	attrRe    = regexp.MustCompile(`(?is)(rel|href)\s*=\s*["']([^"']+)["']`)
 )
 
 type ClientMetadata struct {
@@ -29,14 +26,14 @@ type ClientMetadata struct {
 	RedirectURI  string   `json:"redirect_uri"`
 }
 
-func ValidateClientRedirect(ctx context.Context, httpClient *http.Client, clientID, redirectURI string, allowHTTP, discoveryEnabled bool) error {
+func ValidateClientRedirect(ctx context.Context, httpClient *http.Client, clientID, redirectURI string, allowHTTP, allowPrivate, discoveryEnabled bool) error {
 	if err := security.ValidateRedirectURI(clientID, redirectURI, allowHTTP); err == nil {
 		return nil
 	}
 	if !discoveryEnabled {
 		return errors.New("redirect_uri must have the same origin as client_id")
 	}
-	uris, err := DiscoverClientRedirectURIs(ctx, httpClient, clientID, allowHTTP)
+	uris, err := DiscoverClientRedirectURIs(ctx, httpClient, clientID, allowHTTP, allowPrivate)
 	if err != nil {
 		return err
 	}
@@ -53,18 +50,18 @@ func ValidateClientRedirect(ctx context.Context, httpClient *http.Client, client
 	return errors.New("redirect_uri is not declared by client metadata")
 }
 
-func DiscoverClientRedirectURIs(ctx context.Context, httpClient *http.Client, clientID string, allowHTTP bool) ([]string, error) {
+func DiscoverClientRedirectURIs(ctx context.Context, httpClient *http.Client, clientID string, allowHTTP, allowPrivate bool) ([]string, error) {
 	clientURL, err := security.ValidateHTTPSURL(clientID, allowHTTP)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateMetadataFetchTarget(ctx, clientURL, allowHTTP); err != nil {
+	// SafeHTTPClient re-checks every resolved address when it connects, so a
+	// DNS answer that changes after validation cannot reach a private address.
+	httpClient, err = SafeHTTPClient(ctx, httpClient, clientURL, allowPrivate, true)
+	if err != nil {
 		return nil, err
 	}
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 5 * time.Second}
-	}
-	httpClient = clientWithRedirectGuard(httpClient, allowHTTP)
+	httpClient.CheckRedirect = metadataRedirectGuard(allowHTTP, allowPrivate)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, clientURL.String(), nil)
@@ -93,15 +90,18 @@ func DiscoverClientRedirectURIs(ctx context.Context, httpClient *http.Client, cl
 	return nil, errors.New("client metadata did not declare redirect_uri")
 }
 
-func clientWithRedirectGuard(base *http.Client, allowPrivate bool) *http.Client {
-	client := *base
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+// metadataRedirectGuard lets client metadata redirect to another origin, as
+// long as each hop uses an allowed scheme and resolves to an allowed address.
+func metadataRedirectGuard(allowHTTP, allowPrivate bool) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("too many redirects")
 		}
+		if _, err := security.ValidateHTTPSURL(req.URL.String(), allowHTTP); err != nil {
+			return err
+		}
 		return validateMetadataFetchTarget(req.Context(), req.URL, allowPrivate)
 	}
-	return &client
 }
 
 func validateMetadataFetchTarget(ctx context.Context, u *url.URL, allowPrivate bool) error {
@@ -127,17 +127,52 @@ func validateMetadataFetchTarget(ctx context.Context, u *url.URL, allowPrivate b
 	return nil
 }
 
+// nonPublicPrefixes are address blocks the bridge must never fetch from:
+// they are local, private, reserved, or translate to IPv4 addresses that
+// could be private (NAT64, 6to4, Teredo).
+var nonPublicPrefixes = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, raw := range []string{
+		"0.0.0.0/8",      // "this network"; 0.0.0.0 reaches localhost
+		"10.0.0.0/8",     // private
+		"100.64.0.0/10",  // carrier-grade NAT, some cloud metadata
+		"127.0.0.0/8",    // loopback
+		"169.254.0.0/16", // link-local, cloud metadata
+		"172.16.0.0/12",  // private
+		"192.0.0.0/24",   // IETF protocol assignments
+		"192.168.0.0/16", // private
+		"198.18.0.0/15",  // benchmarking, used inside some networks
+		"224.0.0.0/4",    // multicast
+		"240.0.0.0/4",    // reserved, includes broadcast
+		"::/128",         // unspecified
+		"::1/128",        // loopback
+		"64:ff9b::/96",   // NAT64
+		"64:ff9b:1::/48", // local-use NAT64
+		"100::/64",       // discard
+		"2001::/32",      // Teredo
+		"2002::/16",      // 6to4
+		"fc00::/7",       // unique local
+		"fe80::/10",      // link-local
+		"ff00::/8",       // multicast
+	} {
+		out = append(out, netip.MustParsePrefix(raw))
+	}
+	return out
+}()
+
 func isUnsafeMetadataIP(ip net.IP) bool {
-	if ip == nil {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
 		return true
 	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		carrierGradeNAT.Contains(ip) ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
+	// Check IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) as IPv4.
+	addr = addr.Unmap()
+	for _, prefix := range nonPublicPrefixes {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 func redirectURIsFromJSON(body []byte) []string {

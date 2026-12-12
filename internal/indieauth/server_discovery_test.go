@@ -32,6 +32,7 @@ func TestDiscoverAuthorizationServerFromMetadata(t *testing.T) {
 		server.Client(),
 		server.URL+"/profile",
 		true,
+		true,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestDiscoverAuthorizationServerFromLegacyLinks(t *testing.T) {
 		server.Client(),
 		server.URL,
 		true,
+		true,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +82,7 @@ func TestDiscoverAuthorizationServerAllowsLegacyAuthorizationOnly(t *testing.T) 
 		context.Background(),
 		server.Client(),
 		server.URL,
+		true,
 		true,
 	)
 	if err != nil {

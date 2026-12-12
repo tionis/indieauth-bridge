@@ -511,6 +511,20 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+// allowHTTPURLs reports whether profile, client and endpoint URLs may use
+// plain HTTP.
+func (s *Server) allowHTTPURLs() bool {
+	return s.cfg.Security.DevMode || !s.cfg.Security.RequireHTTPS
+}
+
+// allowPrivateFetches reports whether the bridge may fetch from private,
+// loopback or other non-public addresses. This is separate from
+// allowHTTPURLs: turning off require_https must not also open the internal
+// network to requests the bridge makes on a visitor's behalf.
+func (s *Server) allowPrivateFetches() bool {
+	return s.cfg.Security.DevMode || s.cfg.Security.AllowPrivateNetworkFetches
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"Issuer":        s.cfg.Server.Issuer,
@@ -655,7 +669,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid client_id", http.StatusBadRequest)
 		return
 	}
-	if err := indieauth.ValidateClientRedirect(r.Context(), s.httpClient, q.Get("client_id"), q.Get("redirect_uri"), allowHTTP, s.cfg.Security.ClientMetadataDiscoveryEnabled); err != nil {
+	if err := indieauth.ValidateClientRedirect(r.Context(), s.httpClient, q.Get("client_id"), q.Get("redirect_uri"), allowHTTP, s.allowPrivateFetches(), s.cfg.Security.ClientMetadataDiscoveryEnabled); err != nil {
 		http.Error(w, "invalid redirect_uri", http.StatusBadRequest)
 		s.audit(r.Context(), "auth_request_rejected", "", me, q.Get("client_id"))
 		return
@@ -693,6 +707,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 			s.httpClient,
 			me,
 			allowHTTP,
+			s.allowPrivateFetches(),
 			s.cfg.DynamicProfiles.MetadataName,
 			s.cfg.Server.PublicURL,
 			backendConfig.Issuer,
