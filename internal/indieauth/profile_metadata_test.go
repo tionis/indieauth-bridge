@@ -118,6 +118,8 @@ func TestRedirectStaysWithinPath(t *testing.T) {
 		{"/~eric", "/~mallory/", false},
 		{"/~eric", "/~ericx", false},
 		{"/~eric/", "/", false},
+		{"/~eric", "/~eric/../~mallory", false},
+		{"/~eric/", "/~eric/./index.html", false},
 	} {
 		if got := redirectStaysWithinPath(tc.original, tc.target); got != tc.want {
 			t.Errorf("%s -> %s: got %v, want %v", tc.original, tc.target, got, tc.want)
@@ -138,5 +140,22 @@ func TestDiscoverProfileIdentityRefusesRedirectToAnotherPath(t *testing.T) {
 	_, err := DiscoverProfileIdentity(context.Background(), server.Client(), server.URL+"/~eric", true, true, "indieauth-identity", "http://bridge.example", "http://auth.example/")
 	if err == nil {
 		t.Fatal("redirect to another user's page should not bind the original URL")
+	}
+}
+
+func TestDiscoverProfileIdentityRefusesEncodedDotSegmentRedirect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/home/eric" {
+			// A server that decodes %2e%2e would serve /home/mallory here.
+			http.Redirect(w, r, "/home/eric/%2e%2e/mallory", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<head><link rel="authorization_endpoint" href="http://bridge.example/authorize"><meta name="indieauth-identity" content="http://auth.example/ mallory"></head>`))
+	}))
+	defer server.Close()
+	_, err := DiscoverProfileIdentity(context.Background(), server.Client(), server.URL+"/home/eric", true, true, "indieauth-identity", "http://bridge.example", "http://auth.example/")
+	if err == nil {
+		t.Fatal("redirect through an encoded .. segment should not bind the original URL")
 	}
 }

@@ -100,8 +100,16 @@ func DiscoverProfileIdentity(
 }
 
 // redirectStaysWithinPath reports whether target is original itself, below
-// it, or original with a trailing slash added or removed.
+// it, or original with a trailing slash added or removed. Both are decoded
+// paths. The HTTP client removes literal dot segments from redirect targets
+// but not encoded ones such as %2e%2e, which a server may still treat as
+// "..", so any dot segment left in target is refused.
 func redirectStaysWithinPath(original, target string) bool {
+	for _, segment := range strings.Split(target, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
 	trimmed := strings.TrimSuffix(original, "/")
 	return target == original ||
 		target == trimmed ||
