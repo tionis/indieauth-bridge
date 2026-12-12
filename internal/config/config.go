@@ -104,6 +104,10 @@ type TestClientConfig struct {
 type ManagedProfilesConfig struct {
 	Enabled bool   `yaml:"enabled"`
 	Backend string `yaml:"backend"`
+	// ReservedHandles maps a hosted-profile handle to the OIDC subject that
+	// may claim it. That subject gets the handle when its profile is first
+	// created; nobody else can, whatever their username.
+	ReservedHandles map[string]string `yaml:"reserved_handles"`
 }
 
 type ProfileConfig struct {
@@ -389,6 +393,20 @@ func (cfg *Config) Validate() error {
 		if cfg.DynamicProfiles.Enabled && cfg.ManagedProfiles.Backend != cfg.DynamicProfiles.Backend {
 			return errors.New("managed_profiles.backend must match dynamic_profiles.backend when both are enabled")
 		}
+		for handle, subject := range cfg.ManagedProfiles.ReservedHandles {
+			if !validManagedHandle(handle) {
+				return fmt.Errorf("managed_profiles.reserved_handles: %q must be 1-32 lowercase letters, digits, '.', '_' or '-', not starting or ending with a separator", handle)
+			}
+			if strings.TrimSpace(subject) == "" {
+				return fmt.Errorf("managed_profiles.reserved_handles.%s needs the OIDC subject that owns it", handle)
+			}
+		}
+		publicURL, _ := url.Parse(cfg.Server.PublicURL)
+		for i, p := range cfg.Profiles {
+			if u, err := url.Parse(p.Me); err == nil && publicURL != nil && security.SameOrigin(u, publicURL) && strings.HasPrefix(u.Path, "/@") {
+				return fmt.Errorf("profiles[%d].me %q is under the hosted profile path /@ on public_url; move it or disable managed_profiles", i, p.Me)
+			}
+		}
 	}
 	if cfg.Storage.Type == "" {
 		cfg.Storage.Type = "sqlite"
@@ -416,6 +434,18 @@ func (cfg Config) ProfilesWithEditableSelectors() []string {
 		}
 	}
 	return out
+}
+
+func validManagedHandle(handle string) bool {
+	if handle == "" || len(handle) > 32 || strings.ContainsAny(handle[:1]+handle[len(handle)-1:], "._-") {
+		return false
+	}
+	for _, r := range handle {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // minCookieSecretBytes is the shortest accepted cookie_secret: 32 bytes,

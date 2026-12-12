@@ -664,10 +664,15 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profile, staticProfile := s.cfg.ProfileByMe(me)
-	managedProfile, managedProfileURL, err := s.managedProfileForMe(r.Context(), me)
-	if err != nil {
-		http.Error(w, "unknown managed profile", http.StatusBadRequest)
-		return
+	// A configured static profile always wins over a hosted profile.
+	var managedProfile storage.ManagedProfile
+	managedProfileURL := false
+	if !staticProfile {
+		managedProfile, managedProfileURL, err = s.managedProfileForMe(r.Context(), me)
+		if err != nil {
+			http.Error(w, "unknown managed profile", http.StatusBadRequest)
+			return
+		}
 	}
 	if !staticProfile && !managedProfileURL && !s.cfg.DynamicProfiles.Enabled {
 		http.Error(w, "unknown me URL", http.StatusBadRequest)

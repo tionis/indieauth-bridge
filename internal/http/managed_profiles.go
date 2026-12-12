@@ -129,11 +129,20 @@ func managedHandleSuffix(issuer, subject string) string {
 	return fmt.Sprintf("%x", sum[:4])
 }
 
-func desiredManagedHandle(identity backends.Identity, issuer string) string {
+// desiredManagedHandle picks the handle for a new hosted profile: a handle
+// reserved for this subject if there is one, otherwise one derived from the
+// username. Handles reserved by the bridge or for other subjects get a
+// "user-" prefix so a username cannot claim them.
+func (s *Server) desiredManagedHandle(identity backends.Identity, issuer string) string {
+	for handle, owner := range s.cfg.ManagedProfiles.ReservedHandles {
+		if owner == identity.Subject {
+			return handle
+		}
+	}
 	for _, candidate := range []string{identity.PreferredUsername, identity.Username, identity.Name} {
 		handle := normalizeManagedHandle(candidate)
 		if handle != "" {
-			if reservedManagedHandles[handle] {
+			if _, reserved := s.cfg.ManagedProfiles.ReservedHandles[handle]; reserved || reservedManagedHandles[handle] {
 				return "user-" + handle
 			}
 			return handle
@@ -173,7 +182,7 @@ func (s *Server) ensureManagedProfile(
 		return storage.ManagedProfile{}, err
 	}
 
-	handle := desiredManagedHandle(identity, issuer)
+	handle := s.desiredManagedHandle(identity, issuer)
 	displayName := strings.TrimSpace(identity.Name)
 	if displayName == "" {
 		displayName = "@" + handle

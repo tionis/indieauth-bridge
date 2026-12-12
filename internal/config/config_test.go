@@ -157,3 +157,33 @@ func TestAuditRetentionDefaultAndValidation(t *testing.T) {
 		t.Fatal("zero audit retention should be rejected")
 	}
 }
+
+func TestManagedProfileConfigValidation(t *testing.T) {
+	base := func() Config {
+		cfg := Default()
+		cfg.Server.PublicURL = "https://bridge.example"
+		cfg.Security.CookieSecret = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		cfg.ManagedProfiles.Enabled = true
+		cfg.Backends = map[string]BackendConfig{"authentik": {
+			Type: "authentik", Issuer: "https://auth.example/", ClientID: "id", ClientSecret: "secret", RedirectURI: "https://bridge.example/auth/callback",
+		}}
+		return cfg
+	}
+	cfg := base()
+	cfg.ManagedProfiles.ReservedHandles = map[string]string{"eric": "sub"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid reserved handle rejected: %v", err)
+	}
+	for _, reserved := range []map[string]string{{"Eric": "sub"}, {"-eric": "sub"}, {"eric": ""}, {"e/ric": "sub"}} {
+		cfg := base()
+		cfg.ManagedProfiles.ReservedHandles = reserved
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("invalid reserved handles accepted: %v", reserved)
+		}
+	}
+	cfg = base()
+	cfg.Profiles = []ProfileConfig{{Me: "https://bridge.example/@eric", Backend: "authentik", AllowedSubjects: []string{"sub"}}}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "hosted profile path") {
+		t.Fatalf("static profile under /@ should be rejected, got %v", err)
+	}
+}

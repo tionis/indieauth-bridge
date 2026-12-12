@@ -201,7 +201,17 @@ ready-to-use IndieAuth identity on the bridge itself:
 managed_profiles:
   enabled: true
   backend: authentik
+  # Optional: keep handles for specific accounts (handle: OIDC subject).
+  reserved_handles:
+    eric: "authentik-user-sub"
 ```
+
+A new hosted profile takes its handle from the user's username, first come,
+first served. Anyone who can choose their username at authentik could claim
+`/@eric` before Eric signs in. List handles in `reserved_handles` to give them
+only to a specific account. Profiles that already exist keep their handles.
+Static `profiles` may not use the `/@` path on `public_url` while hosted
+profiles are enabled.
 
 After signing in at `/setup`, the bridge creates
 `https://indieauth.example.org/@username`. The initial handle comes from the

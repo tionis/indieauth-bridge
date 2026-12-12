@@ -1134,6 +1134,31 @@ func TestIntrospectionCanRequireBearerToken(t *testing.T) {
 	}
 }
 
+func TestReservedHandlesGoOnlyToTheirOwner(t *testing.T) {
+	app := newTestServer(t)
+	app.cfg.ManagedProfiles.Enabled = true
+	app.cfg.ManagedProfiles.Backend = "authentik"
+	app.cfg.ManagedProfiles.ReservedHandles = map[string]string{"eric": "eric-sub"}
+	squatter, err := app.ensureManagedProfile(context.Background(), backends.Identity{
+		Subject: "squatter-sub", PreferredUsername: "Eric",
+	}, "http://auth.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if squatter.Handle == "eric" {
+		t.Fatal("a reserved handle went to another subject")
+	}
+	owner, err := app.ensureManagedProfile(context.Background(), backends.Identity{
+		Subject: "eric-sub", PreferredUsername: "something-else",
+	}, "http://auth.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner.Handle != "eric" {
+		t.Fatalf("owner should get the reserved handle, got %q", owner.Handle)
+	}
+}
+
 func TestCallbackRejectsDifferentBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
