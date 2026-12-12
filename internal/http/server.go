@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eric/indieauth-bridge/internal/backends"
@@ -27,6 +28,9 @@ type Server struct {
 	now        func() time.Time
 	httpClient *http.Client
 	limiter    *rateLimiter
+	// untrustedForwardingWarning logs once when X-Forwarded-For arrives from
+	// a peer that is not a trusted proxy.
+	untrustedForwardingWarning sync.Once
 }
 
 const (
@@ -471,6 +475,11 @@ func (s *Server) rateLimit(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if limited[r.URL.Path] || strings.HasPrefix(r.URL.Path, "/callback/") {
+			if s.limiter.untrustedForwarding(r) {
+				s.untrustedForwardingWarning.Do(func() {
+					s.logger.Warn("ignoring X-Forwarded-For from a peer that is not a trusted proxy; if the bridge runs behind a reverse proxy, set server.trusted_proxies or every client shares one rate limit bucket", "peer", r.RemoteAddr)
+				})
+			}
 			if !s.limiter.allow(r.URL.Path+"|"+s.limiter.clientKey(r), s.now()) {
 				w.Header().Set("Retry-After", "60")
 				http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)

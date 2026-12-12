@@ -332,7 +332,9 @@ server {
 }
 ```
 
-If the bridge is behind trusted reverse proxies and you want rate limiting to use the original client IP from `X-Forwarded-For`, configure `server.trusted_proxies` or `rate_limit.trusted_proxies` with the proxy IPs or CIDR ranges. Do not trust forwarded headers from arbitrary clients.
+If the bridge is behind trusted reverse proxies and you want rate limiting to use the original client IP from `X-Forwarded-For`, configure `server.trusted_proxies` or `rate_limit.trusted_proxies` with the proxy IPs or CIDR ranges. Do not trust forwarded headers from arbitrary clients. The bridge reads `X-Forwarded-For` from the right, skipping trusted proxies, and uses the first address a trusted proxy reported, so entries a client adds itself are ignored. Without `trusted_proxies`, every request behind a proxy shares the proxy's address and one rate limit bucket; the bridge logs a warning once when it sees forwarded headers from a peer it does not trust.
+
+IPv6 clients are limited per /64 block. The limiter tracks at most 100,000 clients; while that many are active, new clients are refused on the limited endpoints.
 
 ## Health Checks
 
