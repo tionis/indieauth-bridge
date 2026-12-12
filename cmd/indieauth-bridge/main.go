@@ -45,7 +45,15 @@ func main() {
 		os.Exit(1)
 	}
 	if cfg.Security.DevMode {
-		logger.Warn("dev mode is enabled; HTTP URLs and placeholder secrets may be accepted")
+		logger.Warn("dev mode is enabled; HTTP URLs and private network fetches are accepted")
+	}
+	if cfg.Security.CookieSecretGenerated {
+		logger.Warn("dev mode: security.cookie_secret is missing or weak, so a random one is used for this run; setup and test sessions end when the bridge restarts")
+	}
+	for name, b := range cfg.Backends {
+		if b.InsecureSkipVerify {
+			logger.Warn("TLS certificate verification is disabled for this backend; an attacker on the network can impersonate the identity provider", "backend", name)
+		}
 	}
 	if profiles := cfg.ProfilesWithEditableSelectors(); len(profiles) > 0 {
 		logger.Warn("profiles accept allowed_usernames or allowed_emails; prefer allowed_subjects unless users cannot change these claims at the identity provider", "profiles", profiles)
@@ -173,7 +181,7 @@ func writeConfigSummary(cfg config.Config) {
 		"rate_limit_requests_per_minute":      cfg.RateLimit.RequestsPerMinute,
 		"rate_limit_burst":                    cfg.RateLimit.Burst,
 		"warning_dev_mode":                    cfg.Security.DevMode,
-		"warning_placeholder_cookie_secret":   cfg.Security.CookieSecret == "change-me",
+		"warning_generated_cookie_secret":     cfg.Security.CookieSecretGenerated,
 		"warning_editable_identity_selectors": cfg.ProfilesWithEditableSelectors(),
 	}
 	encoder := json.NewEncoder(os.Stdout)
@@ -191,7 +199,7 @@ func buildBackends(ctx context.Context, cfg config.Config) (map[string]backends.
 			ClientSecret:       b.ClientSecret,
 			RedirectURI:        b.RedirectURI,
 			Scopes:             b.Scopes,
-			InsecureSkipVerify: b.InsecureSkipVerify || cfg.Security.DevMode,
+			InsecureSkipVerify: b.InsecureSkipVerify,
 		}
 		switch b.Type {
 		case "authentik":

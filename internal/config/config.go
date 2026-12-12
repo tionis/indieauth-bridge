@@ -53,7 +53,10 @@ type ServerConfig struct {
 }
 
 type SecurityConfig struct {
-	CookieSecret                   string   `yaml:"cookie_secret"`
+	CookieSecret string `yaml:"cookie_secret"`
+	// CookieSecretGenerated is set when dev mode replaced a missing or weak
+	// cookie_secret with a random one for this run.
+	CookieSecretGenerated          bool     `yaml:"-"`
 	CodeTTL                        Duration `yaml:"code_ttl"`
 	AuthRequestTTL                 Duration `yaml:"auth_request_ttl"`
 	AccessTokenTTL                 Duration `yaml:"access_token_ttl"`
@@ -277,10 +280,18 @@ func (cfg *Config) Validate() error {
 		return fmt.Errorf("server.issuer: %w", err)
 	}
 	cfg.Server.Issuer = strings.TrimRight(issuer, "/")
-	if cfg.Security.CookieSecret == "" || cfg.Security.CookieSecret == "change-me" {
+	if weakCookieSecret(cfg.Security.CookieSecret) {
 		if !cfg.Security.DevMode {
-			return errors.New("security.cookie_secret must be set to a strong value")
+			return fmt.Errorf("security.cookie_secret must be at least %d bytes of random data and not an example value; generate one with: openssl rand -base64 48", minCookieSecretBytes)
 		}
+		// A known or empty secret would let anyone forge setup sessions, so
+		// even dev mode uses a random secret for this run instead.
+		secret, err := security.RandomToken()
+		if err != nil {
+			return err
+		}
+		cfg.Security.CookieSecret = secret
+		cfg.Security.CookieSecretGenerated = true
 	}
 	if cfg.Security.CodeTTL.Duration <= 0 || cfg.Security.AuthRequestTTL.Duration <= 0 || cfg.Security.AccessTokenTTL.Duration <= 0 {
 		return errors.New("security TTL values must be positive")
@@ -391,6 +402,20 @@ func (cfg Config) ProfilesWithEditableSelectors() []string {
 		}
 	}
 	return out
+}
+
+// minCookieSecretBytes is the shortest accepted cookie_secret: 32 bytes,
+// the AES-256 key size the sealing keys are derived to.
+const minCookieSecretBytes = 32
+
+// placeholderCookieSecrets are values from documentation and examples.
+var placeholderCookieSecrets = map[string]bool{
+	"change-me":                             true,
+	"replace-with-at-least-32-random-bytes": true,
+}
+
+func weakCookieSecret(secret string) bool {
+	return len(secret) < minCookieSecretBytes || placeholderCookieSecrets[secret]
 }
 
 func (cfg Config) ProfileByMe(me string) (ProfileConfig, bool) {

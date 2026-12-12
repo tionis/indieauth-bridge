@@ -75,9 +75,20 @@ func TestRejectWeakCookieSecretOutsideDev(t *testing.T) {
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected weak secret rejection")
 	}
+	for _, weak := range []string{"", "short", "replace-with-at-least-32-random-bytes"} {
+		cfg.Security.DevMode = false
+		cfg.Security.CookieSecret = weak
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("weak secret %q should be rejected outside dev mode", weak)
+		}
+	}
 	cfg.Security.DevMode = true
+	cfg.Security.CookieSecret = "change-me"
 	if err := cfg.Validate(); err != nil {
-		t.Fatalf("dev mode should allow placeholder secret: %v", err)
+		t.Fatalf("dev mode should replace a placeholder secret: %v", err)
+	}
+	if !cfg.Security.CookieSecretGenerated || cfg.Security.CookieSecret == "change-me" || len(cfg.Security.CookieSecret) < 32 {
+		t.Fatalf("dev mode should use a random secret instead of the placeholder, got %q", cfg.Security.CookieSecret)
 	}
 }
 

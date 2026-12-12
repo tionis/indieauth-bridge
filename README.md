@@ -65,7 +65,10 @@ chmod 600 config.yaml
 ```
 
 Edit the public bridge URL, authentik settings, and dynamic profile backend.
-Use a strong random `security.cookie_secret`.
+Set `security.cookie_secret` to at least 32 bytes of random data, for example
+the output of `openssl rand -base64 48`. The bridge refuses to start with a
+shorter secret or the example value. It derives a separate key from it for each
+kind of sealed value (setup sessions, test client state).
 
 Run locally with Podman:
 
@@ -79,7 +82,7 @@ podman run --rm \
   indieauth-bridge:local
 ```
 
-For local HTTP testing only, set `security.dev_mode: true`, `security.require_https: false`, and use HTTP URLs consistently.
+For local HTTP testing only, set `security.dev_mode: true`, `security.require_https: false`, and use HTTP URLs consistently. In dev mode a missing or weak `cookie_secret` is replaced with a random one for that run. Dev mode no longer turns off TLS certificate checks for the identity provider; if a local authentik uses a self-signed certificate, set `insecure_skip_verify: true` on that backend (the bridge logs a warning).
 
 ## Configuration
 

@@ -214,11 +214,11 @@ func (s *Server) sealSetupIdentity(issuer, subject string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return security.Seal(s.cfg.Security.CookieSecret, payload)
+	return security.Seal(s.cfg.Security.CookieSecret, security.PurposeSetupIdentity, payload)
 }
 
 func (s *Server) openSetupIdentity(value string) (setupIdentityState, error) {
-	plaintext, err := security.Open(s.cfg.Security.CookieSecret, value)
+	plaintext, err := security.Open(s.cfg.Security.CookieSecret, security.PurposeSetupIdentity, value)
 	if err != nil {
 		return setupIdentityState{}, errors.New("setup session is invalid; sign in again")
 	}
@@ -333,7 +333,7 @@ func (s *Server) handleTestStart(w http.ResponseWriter, r *http.Request) {
 		s.renderTestError(w, "test state creation failed")
 		return
 	}
-	sealed, err := security.Seal(s.cfg.Security.CookieSecret, payload)
+	sealed, err := security.Seal(s.cfg.Security.CookieSecret, security.PurposeTestClient, payload)
 	if err != nil {
 		s.renderTestError(w, "test state creation failed")
 		return
@@ -379,7 +379,7 @@ func (s *Server) handleTestCallback(w http.ResponseWriter, r *http.Request) {
 		s.renderTestError(w, "test session is missing or expired")
 		return
 	}
-	plaintext, err := security.Open(s.cfg.Security.CookieSecret, cookie.Value)
+	plaintext, err := security.Open(s.cfg.Security.CookieSecret, security.PurposeTestClient, cookie.Value)
 	if err != nil {
 		s.renderTestError(w, "test session is invalid")
 		return

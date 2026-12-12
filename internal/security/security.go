@@ -3,6 +3,7 @@ package security
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -29,13 +30,17 @@ func HashToken(token string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func Seal(secret string, plaintext []byte) (string, error) {
-	key := sha256.Sum256([]byte(secret))
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return "", err
-	}
-	aead, err := cipher.NewGCM(block)
+// Purposes for sealed values. Each derives its own key and is bound into
+// the ciphertext, so a value sealed for one purpose never opens as another.
+const (
+	PurposeSetupIdentity = "setup-identity"
+	PurposeTestClient    = "test-client"
+)
+
+// Seal encrypts and authenticates plaintext with a key derived from secret
+// for the given purpose.
+func Seal(secret, purpose string, plaintext []byte) (string, error) {
+	aead, err := sealingAEAD(secret, purpose)
 	if err != nil {
 		return "", err
 	}
@@ -43,21 +48,17 @@ func Seal(secret string, plaintext []byte) (string, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	sealed := aead.Seal(nonce, nonce, plaintext, nil)
+	sealed := aead.Seal(nonce, nonce, plaintext, []byte(purpose))
 	return base64.RawURLEncoding.EncodeToString(sealed), nil
 }
 
-func Open(secret, value string) ([]byte, error) {
+// Open reverses Seal; it fails for a different secret or purpose.
+func Open(secret, purpose, value string) ([]byte, error) {
 	sealed, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil {
 		return nil, errors.New("invalid sealed value")
 	}
-	key := sha256.Sum256([]byte(secret))
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := sealingAEAD(secret, purpose)
 	if err != nil {
 		return nil, err
 	}
@@ -65,11 +66,26 @@ func Open(secret, value string) ([]byte, error) {
 		return nil, errors.New("invalid sealed value")
 	}
 	nonce, ciphertext := sealed[:aead.NonceSize()], sealed[aead.NonceSize():]
-	plaintext, err := aead.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := aead.Open(nil, nonce, ciphertext, []byte(purpose))
 	if err != nil {
 		return nil, errors.New("invalid sealed value")
 	}
 	return plaintext, nil
+}
+
+// sealingAEAD derives a per-purpose AES-256-GCM key as
+// HMAC-SHA256(secret, label || purpose).
+func sealingAEAD(secret, purpose string) (cipher.AEAD, error) {
+	if purpose == "" {
+		return nil, errors.New("sealing purpose is required")
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("indieauth-bridge seal v1\x00" + purpose))
+	block, err := aes.NewCipher(mac.Sum(nil))
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
 }
 
 func ConstantTimeEqual(a, b string) bool {

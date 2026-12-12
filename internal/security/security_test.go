@@ -36,11 +36,11 @@ func TestPKCES256(t *testing.T) {
 }
 
 func TestSealRoundTripAndTamperRejection(t *testing.T) {
-	sealed, err := Seal("test-secret", []byte("short-lived state"))
+	sealed, err := Seal("test-secret", PurposeTestClient, []byte("short-lived state"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	opened, err := Open("test-secret", sealed)
+	opened, err := Open("test-secret", PurposeTestClient, sealed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,11 +48,17 @@ func TestSealRoundTripAndTamperRejection(t *testing.T) {
 		t.Fatalf("unexpected plaintext: %q", opened)
 	}
 	tampered := sealed[:len(sealed)-1] + "A"
-	if _, err := Open("test-secret", tampered); err == nil {
+	if _, err := Open("test-secret", PurposeTestClient, tampered); err == nil {
 		t.Fatal("tampered sealed value should be rejected")
 	}
-	if _, err := Open("other-secret", sealed); err == nil {
+	if _, err := Open("other-secret", PurposeTestClient, sealed); err == nil {
 		t.Fatal("wrong secret should be rejected")
+	}
+	if _, err := Open("test-secret", PurposeSetupIdentity, sealed); err == nil {
+		t.Fatal("value sealed for one purpose should not open for another")
+	}
+	if _, err := Seal("test-secret", "", nil); err == nil {
+		t.Fatal("empty purpose should be refused")
 	}
 }
 
